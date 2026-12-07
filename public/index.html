@@ -1,0 +1,2349 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FLUX beamo II 系統監控儀表板</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-2: #182233;
+      --border: #24324a;
+      --text: #e6edf7;
+      --muted: #8a9bb8;
+      --cyan: #22d3ee;
+      --blue: #3b82f6;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --orange: #f97316;
+      --red: #ef4444;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .logo-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 12px currentColor;
+      flex-shrink: 0;
+    }
+    .logo-dot.online { background: var(--green); color: var(--green); }
+    .logo-dot.warn { background: var(--amber); color: var(--amber); }
+    .logo-dot.error { background: var(--red); color: var(--red); }
+
+    .brand h1 {
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .brand-meta {
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 2px;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+
+    .pill.running { background: rgba(59, 130, 246, 0.18); border-color: var(--blue); color: #93c5fd; }
+    .pill.idle { background: rgba(148, 163, 184, 0.14); border-color: #475569; color: #cbd5e1; }
+    .pill.paused { background: rgba(245, 158, 11, 0.18); border-color: var(--amber); color: #fcd34d; }
+    .pill.completed { background: rgba(34, 197, 94, 0.18); border-color: var(--green); color: #86efac; }
+    .pill.alarm { background: rgba(239, 68, 68, 0.22); border-color: var(--red); color: #fca5a5; animation: pulse 1.2s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+
+    button {
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #223047; border-color: #3b5278; }
+    button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    button.primary:hover { background: #2563eb; }
+    button.danger { background: rgba(239, 68, 68, 0.2); border-color: var(--red); color: #fca5a5; }
+    button.active { background: rgba(34, 211, 238, 0.18); border-color: var(--cyan); color: var(--cyan); }
+
+    /* Alert Banner */
+    .banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      border-radius: var(--radius);
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+    .banner.show { display: flex; }
+    .banner.warn { background: rgba(245, 158, 11, 0.16); border: 1px solid var(--amber); color: #fde68a; }
+    .banner.crit { background: rgba(239, 68, 68, 0.22); border: 1px solid var(--red); color: #fecaca; animation: pulse 1.4s infinite; }
+    .banner.info { background: rgba(59, 130, 246, 0.16); border: 1px solid var(--blue); color: #bfdbfe; }
+
+    /* Main Grid */
+    .top-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1.75fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 960px) {
+      .top-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    .card-title {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    /* Water Temp Hero */
+    .temp-hero {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .temp-main-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .temp-value {
+      font-size: 4.1rem;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+    }
+    .temp-unit {
+      font-size: 1.6rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-left: 4px;
+    }
+    .temp-normal { color: var(--cyan); }
+    .temp-warm { color: var(--amber); }
+    .temp-warn { color: var(--orange); }
+    .temp-crit { color: var(--red); }
+
+    .temp-badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .thermal-bar-wrap {
+      position: relative;
+      padding-top: 8px;
+      padding-bottom: 18px;
+    }
+    .thermal-track {
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0ea5e9 0%, #22c55e 38%, #f59e0b 65%, #f97316 80%, #ef4444 100%);
+      position: relative;
+      opacity: 0.9;
+    }
+    .thermal-needle {
+      position: absolute;
+      top: -4px;
+      width: 6px;
+      height: 20px;
+      background: #fff;
+      border-radius: 3px;
+      box-shadow: 0 0 8px rgba(0,0,0,0.8);
+      transform: translateX(-50%);
+      transition: left 0.4s ease;
+    }
+    .thermal-marker {
+      position: absolute;
+      top: 16px;
+      transform: translateX(-50%);
+      font-size: 0.72rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .temp-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .stat-mini {
+      background: var(--panel-2);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .stat-mini .label { font-size: 0.74rem; color: var(--muted); }
+    .stat-mini .val { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+    /* Right Telemetry Grid */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 600px) {
+      .metrics-grid { grid-template-columns: 1fr; }
+    }
+
+    .metric-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .metric-box .label { font-size: 0.8rem; color: var(--muted); display: flex; justify-content: space-between; }
+    .metric-box .val { font-size: 1.75rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .metric-box .sub { font-size: 0.78rem; color: var(--muted); }
+
+    /* Progress bar */
+    .progress-wrap {
+      margin-top: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+    }
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      margin-bottom: 8px;
+    }
+    .progress-track {
+      height: 10px;
+      background: #0d131f;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--blue), var(--cyan));
+      transition: width 0.5s ease;
+    }
+
+    /* Charts */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+
+    .chart-box {
+      position: relative;
+      width: 100%;
+      height: 240px;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .range-btns {
+      display: flex;
+      gap: 6px;
+    }
+    .range-btns button {
+      padding: 3px 9px;
+      font-size: 0.75rem;
+    }
+
+    /* Bottom Grid: Safety + Settings + Events */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 1060px) {
+      .bottom-grid { grid-template-columns: 1fr; }
+    }
+
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      background: var(--panel-2);
+      border-radius: 9px;
+      font-size: 0.86rem;
+    }
+    .kv-row .k { color: var(--muted); }
+    .kv-row .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    .badge-ok { color: var(--green); }
+    .badge-warn { color: var(--amber); }
+    .badge-bad { color: var(--red); }
+
+    /* Settings Form */
+    .form-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(36, 50, 74, 0.6);
+      font-size: 0.86rem;
+    }
+    .form-row:last-of-type { border-bottom: none; }
+    input[type="number"], input[type="password"] {
+      width: 96px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.86rem;
+      text-align: right;
+    }
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+
+    /* Event Log */
+    .event-list {
+      max-height: 250px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .event-item {
+      font-size: 0.8rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      border-left: 3px solid var(--blue);
+      display: flex;
+      gap: 8px;
+    }
+    .event-item.warn { border-left-color: var(--amber); }
+    .event-item.crit, .event-item.error { border-left-color: var(--red); }
+    .event-item .ts { color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+    /* Hardware Control Panel */
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .control-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 820px) {
+      .control-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .ctrl-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      text-align: left;
+      width: 100%;
+    }
+    .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .ctrl-btn .ctrl-top {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.92rem;
+      font-weight: 700;
+    }
+    .ctrl-btn .ctrl-sub { font-size: 0.76rem; color: var(--muted); font-weight: 400; }
+    .ctrl-btn.on {
+      background: rgba(34, 211, 238, 0.16);
+      border-color: var(--cyan);
+      box-shadow: 0 0 14px rgba(34, 211, 238, 0.18);
+    }
+    .ctrl-btn.on .ctrl-state { color: var(--cyan); }
+    .ctrl-state { font-size: 0.78rem; font-weight: 700; color: var(--muted); }
+    .ctrl-quick {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .ctrl-msg {
+      margin-left: auto;
+      font-size: 0.82rem;
+      color: var(--cyan);
+    }
+
+    /* XYZ Jog Panel */
+    .jog-section {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: auto auto 1fr;
+      gap: 20px;
+      align-items: center;
+    }
+    @media (max-width: 820px) {
+      .jog-section { grid-template-columns: 1fr; }
+    }
+    .jog-pad {
+      display: grid;
+      grid-template-columns: repeat(3, 58px);
+      grid-template-rows: repeat(3, 44px);
+      gap: 6px;
+      justify-content: center;
+    }
+    .jog-pad button {
+      padding: 0;
+      font-size: 0.84rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .jog-z-col {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: stretch;
+      min-width: 110px;
+    }
+    .jog-z-col button {
+      height: 44px;
+    }
+    .jog-info {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pos-readout {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .pos-readout strong { color: var(--cyan); font-size: 1rem; margin-left: 4px; }
+    .step-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .step-row button { padding: 4px 10px; font-size: 0.78rem; }
+
+    .diag-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 960px) {
+      .diag-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 600px) {
+      .diag-grid { grid-template-columns: 1fr; }
+    }
+    details.raw-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+    }
+    details.raw-box summary {
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+    }
+    pre.raw-json {
+      margin-top: 12px;
+      padding: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.78rem;
+      color: #a5f3fc;
+      overflow-x: auto;
+      max-height: 360px;
+      line-height: 1.45;
+    }
+
+    /* Camera Monitor Panel */
+    .cam-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .cam-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .cam-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+    }
+    .slider-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .slider-control .slider-label {
+      white-space: nowrap;
+      font-weight: 500;
+    }
+    .slider-control .slider-val {
+      min-width: 44px;
+      text-align: right;
+      color: var(--cyan);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .slider-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 120px;
+    }
+    .slider-wrap input[type="range"] {
+      width: 100%;
+      margin: 0;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+    .slider-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.68rem;
+      color: var(--muted);
+      user-select: none;
+    }
+    .slider-ticks span {
+      cursor: pointer;
+      transition: color 0.15s;
+    }
+    .slider-ticks span:hover {
+      color: var(--text);
+    }
+    .slider-ticks span.active {
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    .limit-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .limit-pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .limit-pair input[type="number"] {
+      width: 54px;
+      padding: 3px 5px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.76rem;
+      text-align: center;
+    }
+    button.stream-active {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: var(--amber);
+      color: #fde68a;
+      font-weight: 600;
+    }
+    .cam-viewport {
+      position: relative;
+      width: 100%;
+      min-height: 240px;
+      max-height: 540px;
+      background: #070b12;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cam-viewport img {
+      display: none;
+      width: 100%;
+      max-height: 540px;
+      object-fit: contain;
+      cursor: zoom-in;
+    }
+    .cam-placeholder {
+      text-align: center;
+      color: var(--muted);
+      padding: 36px 16px;
+      font-size: 0.88rem;
+      line-height: 1.6;
+    }
+    .cam-overlay-meta {
+      position: absolute;
+      left: 10px;
+      bottom: 10px;
+      background: rgba(11, 16, 26, 0.78);
+      backdrop-filter: blur(4px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      color: var(--text);
+      display: none;
+      gap: 10px;
+      align-items: center;
+    }
+    .cam-msg {
+      font-size: 0.8rem;
+      color: var(--cyan);
+      margin-left: auto;
+    }
+    .cam-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(5, 8, 15, 0.92);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 12px;
+    }
+    .cam-modal.open {
+      display: flex;
+    }
+    .cam-modal img {
+      max-width: 96vw;
+      max-height: 86vh;
+      object-fit: contain;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      cursor: zoom-out;
+    }
+    .cam-modal-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header>
+      <div class="brand">
+        <div id="connDot" class="logo-dot"></div>
+        <div>
+          <h1 id="machineName">FLUX beamo II 系統監控儀表板</h1>
+          <div class="brand-meta">
+            <span id="metaIp">IP: --</span>
+            <span id="metaModel">型號: --</span>
+            <span id="metaFw">韌體: --</span>
+            <span id="metaSerial">序號: --</span>
+            <span id="metaUpdated">最後更新: --</span>
+          </div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="statusPill" class="pill idle">連線中...</span>
+        <button id="btnMute" style="display:none;" class="danger">靜音警示</button>
+        <button id="btnExport">匯出 CSV</button>
+      </div>
+    </header>
+
+    <!-- Dynamic Banner -->
+    <div id="alertBanner" class="banner">
+      <span id="alertBannerText"></span>
+      <button id="btnBannerMute" style="display:none;">暫停警示音 5 分鐘</button>
+    </div>
+
+    <!-- Top Row -->
+    <div class="top-grid">
+      <!-- Water Temp Hero Card -->
+      <div class="card temp-hero">
+        <div class="card-title">
+          <span>水箱溫度 WATER TEMPERATURE</span>
+          <span id="tempTrend" style="color: var(--text);">--</span>
+        </div>
+
+        <div class="temp-main-row">
+          <div>
+            <span id="waterTempVal" class="temp-value temp-normal">--.-</span><span class="temp-unit">°C</span>
+          </div>
+          <span id="tempBadge" class="temp-badge pill idle">等待數據</span>
+        </div>
+
+        <div class="thermal-bar-wrap">
+          <div class="thermal-track">
+            <div id="thermalNeedle" class="thermal-needle" style="left: 0%;"></div>
+          </div>
+          <span class="thermal-marker" style="left: 0%;">15°C</span>
+          <span id="markerWarn" class="thermal-marker" style="left: 63%;">警戒 34°C</span>
+          <span id="markerCrit" class="thermal-marker" style="left: 77%;">危險 38°C</span>
+          <span class="thermal-marker" style="left: 100%;">45°C</span>
+        </div>
+
+        <div class="temp-stats">
+          <div class="stat-mini">
+            <div class="label">本次最低</div>
+            <div id="statTempMin" class="val">-- °C</div>
+          </div>
+          <div class="stat-mini">
+            <div class="label">本次平均</div>
+            <div id="statTempAvg" class="val">-- °C</div>
+          </div>
+          <div class="stat-mini">
+            <div class="label">本次最高</div>
+            <div id="statTempMax" class="val">-- °C</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Key Telemetry Grid -->
+      <div class="card">
+        <div class="card-title">
+          <span>即時系統感測器 LIVE TELEMETRY</span>
+          <span id="connStatusText" style="font-weight: 500;">唯讀監控模式</span>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <div class="label"><span>水流頻率</span><span id="flowBadge">--</span></div>
+            <div class="val"><span id="waterFlowVal">--</span> <span style="font-size:0.95rem;color:var(--muted);">Hz</span></div>
+            <div class="sub">冷卻水循環感測器（正常運作中應大於門檻）</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="label"><span>氣流速度</span><span>AIR FLOW</span></div>
+            <div class="val"><span id="airFlowVal">--</span></div>
+            <div class="sub">氣泵 / 排氣系統偵測值</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="label"><span>雷射即時功率</span><span id="laserMultText">倍率 --</span></div>
+            <div class="val"><span id="laserPwrVal">--</span> <span style="font-size:0.95rem;color:var(--muted);">%</span></div>
+            <div class="sub" id="speedMultText">速度倍率: -- ｜ 風扇: --</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="label"><span>雷射管累計時數</span><span>TUBE LIFE</span></div>
+            <div class="val"><span id="laserUsageVal">--</span> <span style="font-size:0.95rem;color:var(--muted);">小時</span></div>
+            <div class="sub" id="traveledText">本次加工移動距離: -- mm</div>
+          </div>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-header">
+            <span>目前加工進度 <span id="progEtaText" style="color:var(--muted);font-weight:400;margin-left:8px;"></span></span>
+            <strong id="progText">0.0%</strong>
+          </div>
+          <div class="progress-track">
+            <div id="progFill" class="progress-fill"></div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;">
+            <button id="btnJobPause" disabled>⏸️ 暫停加工</button>
+            <button id="btnJobResume" class="primary" disabled>▶️ 繼續加工</button>
+            <button id="btnJobAbort" class="danger" disabled>⏹️ 停止中止</button>
+            <button id="btnJobQuit" style="display:none;">✅ 清除完工狀態</button>
+            <span id="jobMsg" style="font-size:0.8rem;color:var(--cyan);margin-left:auto;"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Camera Monitor Panel -->
+    <div class="card">
+      <div class="cam-bar">
+        <div>
+          <div class="card-title" style="margin-bottom:4px;">
+            <span>機內鏡頭監看 CAMERA MONITOR（免直視雷射光）</span>
+          </div>
+          <div style="font-size:0.8rem;color:var(--muted);">
+            透過獨立 /ws/camera 通道讀取上蓋鏡頭畫面；預設每 3 秒單拍高畫質圖，不干擾機台加工，也可一鍵切換即時串流。
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="camStatusPill" class="pill idle">鏡頭未開啟</span>
+          <button id="btnCamToggle" class="primary">📷 開啟鏡頭監看</button>
+        </div>
+      </div>
+
+      <div class="cam-controls">
+        <button id="btnCamStream">⚡ 切換即時串流 (Streaming)</button>
+        <button id="btnCamQuality" title="切換鏡頭解析度：流暢 (省流量/高FPS) 或 高畫質 (原圖細節)">🚀 流暢畫質</button>
+
+        <div class="slider-control" title="定時抓圖間隔 (1 / 3 / 5 秒)">
+          <span class="slider-label">更新間隔</span>
+          <div class="slider-wrap" style="min-width:110px;">
+            <input id="camIntSlider" type="range" min="0" max="2" step="1" value="1" />
+            <div class="slider-ticks" id="camIntTicks">
+              <span data-idx="0">1s</span>
+              <span data-idx="1" class="active">3s</span>
+              <span data-idx="2">5s</span>
+            </div>
+          </div>
+          <span id="camIntVal" class="slider-val">3 秒</span>
+        </div>
+
+        <button id="btnCamSnap">🔄 單拍刷新</button>
+        <button id="btnCamZoom" disabled>🔍 放大檢視</button>
+        <button id="btnCamDownload" disabled>💾 下載快照</button>
+        <span id="camMsg" class="cam-msg"></span>
+      </div>
+
+      <div class="cam-viewport">
+        <div id="camPlaceholder" class="cam-placeholder">
+          鏡頭目前為關閉狀態（零額外負載）<br />
+          點擊上方「<strong>開啟鏡頭監看</strong>」開始每 3 秒抓圖，或按「<strong>單拍刷新</strong>」拍一張確認工作台。
+        </div>
+        <img id="camImg" alt="beamo II 機內鏡頭畫面" />
+        <div id="camOverlayMeta" class="cam-overlay-meta">
+          <span id="camMetaMode">定時 3s</span>
+          <span id="camMetaTime">--:--:--</span>
+          <span id="camMetaSize">-- KB</span>
+          <span id="camMetaFps" style="display:none;">-- FPS</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Camera Fullscreen Lightbox -->
+    <div id="camModal" class="cam-modal">
+      <img id="camModalImg" alt="機內鏡頭放大檢視" />
+      <div class="cam-modal-bar">
+        <span id="camModalMeta">點擊畫面或按 ESC 關閉放大檢視</span>
+        <button id="btnCamModalSnap">🔄 立即刷新</button>
+        <button id="btnCamModalClose" class="danger">✕ 關閉</button>
+      </div>
+    </div>
+
+    <!-- Hardware Control Panel -->
+    <div class="card">
+      <div class="control-bar">
+        <div>
+          <div class="card-title" style="margin-bottom:4px;">
+            <span>遠端硬體控制 HARDWARE CONTROL（抽風 / 水冷 / 氣泵）</span>
+          </div>
+          <div id="ctrlHint" style="font-size:0.8rem;color:var(--muted);">
+            點擊下方功能將自動進入維護控制模式；操作完畢請按「結束控制模式」以釋放給 Beam Studio 下達工作。
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="ctrlModePill" class="pill idle">純監控模式</span>
+          <button id="btnExitControl" class="danger" style="display:none;">結束控制模式（釋放給 Beam Studio）</button>
+        </div>
+      </div>
+
+      <div class="control-grid">
+        <button id="btnWaterPump" class="ctrl-btn">
+          <div class="ctrl-top"><span>💧 水冷循環（水泵）</span><span id="stWaterPump" class="ctrl-state">關閉</span></div>
+          <div class="ctrl-sub">啟動冷卻水循環幫浦幫雷射管降溫</div>
+        </button>
+
+        <button id="btnFan" class="ctrl-btn">
+          <div class="ctrl-top"><span>🌀 抽風風扇</span><span id="stFan" class="ctrl-state">關閉</span></div>
+          <div class="ctrl-sub">開啟機內排煙與散熱抽風扇</div>
+        </button>
+
+        <button id="btnAirPump" class="ctrl-btn">
+          <div class="ctrl-top"><span>💨 輔助氣泵</span><span id="stAirPump" class="ctrl-state">關閉</span></div>
+          <div class="ctrl-sub">開啟雷射頭吹氣輔助氣泵</div>
+        </button>
+
+        <button id="btnRedLight" class="ctrl-btn">
+          <div class="ctrl-top"><span>🔴 紅光定位點</span><span id="stRedLight" class="ctrl-state">關閉</span></div>
+          <div class="ctrl-sub">開啟／關閉雷射頭對位紅光</div>
+        </button>
+      </div>
+
+      <div class="ctrl-quick">
+        <button id="btnCoolDown5" class="primary">❄️ 一鍵散熱 5 分鐘（水冷 + 抽風）</button>
+        <button id="btnCoolDown10">❄️ 一鍵散熱 10 分鐘</button>
+        <button id="btnAllOff">🛑 全部關閉</button>
+        <button id="btnLooseMotor">🔓 釋放馬達</button>
+        <span id="ctrlMsg" class="ctrl-msg"></span>
+      </div>
+
+      <!-- XYZ Jog & Home -->
+      <div class="jog-section">
+        <div class="jog-pad">
+          <div></div>
+          <button id="btnJogYp" title="往後 (Y-)">▲ Y-</button>
+          <div></div>
+          <button id="btnJogXm" title="往左 (X-)">◀ X-</button>
+          <button id="btnHomeXY" class="primary" title="XY 歸零 ($H)">🏠 XY</button>
+          <button id="btnJogXp" title="往右 (X+)">X+ ▶</button>
+          <div></div>
+          <button id="btnJogYm" title="往前 (Y+)">▼ Y+</button>
+          <div></div>
+        </div>
+
+        <div class="jog-z-col">
+          <button id="btnJogZp" title="Z 軸往上 (Z-)">▲ Z-</button>
+          <button id="btnHomeZ" class="primary" title="Z 軸歸零 ($HZ)">🏠 Z 歸零</button>
+          <button id="btnJogZm" title="Z 軸往下 (Z+)">▼ Z+</button>
+        </div>
+
+        <div class="jog-info">
+          <div class="pos-readout">
+            <span>X:<strong id="posX">--</strong></span>
+            <span>Y:<strong id="posY">--</strong></span>
+            <span>Z:<strong id="posZ">--</strong></span>
+            <span style="color:var(--muted);font-size:0.76rem;">mm</span>
+            <button id="btnGetPos" style="margin-left:auto;padding:4px 10px;font-size:0.76rem;">刷新座標</button>
+            <button id="btnUnlock" style="padding:4px 10px;font-size:0.76rem;">解鎖 ($X)</button>
+          </div>
+
+          <div class="step-row">
+            <div class="slider-control" style="flex:1;justify-content:space-between;">
+              <span class="slider-label">XY 步進</span>
+              <div class="slider-wrap" style="flex:1;max-width:190px;">
+                <input id="xyStepSlider" type="range" min="0" max="3" step="1" value="2" />
+                <div class="slider-ticks" id="xyStepTicks">
+                  <span data-idx="0">1</span>
+                  <span data-idx="1">5</span>
+                  <span data-idx="2" class="active">10</span>
+                  <span data-idx="3">50</span>
+                </div>
+              </div>
+              <span id="xyStepVal" class="slider-val">10 mm</span>
+            </div>
+          </div>
+
+          <div class="step-row">
+            <div class="slider-control" style="flex:1;justify-content:space-between;">
+              <span class="slider-label">Z 軸步進</span>
+              <div class="slider-wrap" style="flex:1;max-width:190px;">
+                <input id="zStepSlider" type="range" min="0" max="3" step="1" value="1" />
+                <div class="slider-ticks" id="zStepTicks">
+                  <span data-idx="0">0.5</span>
+                  <span data-idx="1" class="active">1</span>
+                  <span data-idx="2">5</span>
+                  <span data-idx="3">10</span>
+                </div>
+              </div>
+              <span id="zStepVal" class="slider-val">1 mm</span>
+            </div>
+          </div>
+
+          <div class="limit-bar" title="啟用後，任何會超出此範圍的步進移動都會被自動攔截">
+            <label style="display:inline-flex;align-items:center;gap:5px;color:var(--text);font-weight:600;cursor:pointer;">
+              <input id="inSoftLimits" type="checkbox" checked /> 🛡️ 防撞警戒線
+            </label>
+            <span class="limit-pair">X:<input id="inXMin" type="number" step="1" value="0" />~<input id="inXMax" type="number" step="1" value="355" /></span>
+            <span class="limit-pair">Y:<input id="inYMin" type="number" step="1" value="0" />~<input id="inYMax" type="number" step="1" value="240" /></span>
+            <span class="limit-pair">Z:<input id="inZMin" type="number" step="0.5" value="1" />~<input id="inZMax" type="number" step="0.5" value="25" /></span>
+            <button id="btnSaveLimits" style="padding:3px 9px;font-size:0.75rem;margin-left:auto;">套用</button>
+            <span id="limitSaveMsg" style="color:var(--green);font-size:0.74rem;"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="charts-grid">
+      <div class="card">
+        <div class="card-title">
+          <span>水箱溫度變化趨勢 (°C)</span>
+          <div class="range-btns">
+            <button data-range="200" class="active">5 分鐘</button>
+            <button data-range="600">15 分鐘</button>
+            <button data-range="1800">全部</button>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="tempChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>水流頻率 (Hz) &amp; 雷射功率 (%)</span>
+          <span style="font-size:0.75rem;">
+            <span style="color:#22d3ee;">■ 水流</span> &nbsp;
+            <span style="color:#f59e0b;">■ 雷射</span>
+          </span>
+        </div>
+        <div class="chart-box">
+          <canvas id="flowChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Row -->
+    <div class="bottom-grid">
+      <!-- Safety & Hardware -->
+      <div class="card">
+        <div class="card-title"><span>安全感測與硬體狀態</span></div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="k">門蓋安全鎖</span><span id="kvDoor" class="v">--</span></div>
+          <div class="kv-row"><span class="k">火焰偵測開關</span><span id="kvFire" class="v">--</span></div>
+          <div class="kv-row"><span class="k">安全鑰匙 (Safety Key)</span><span id="kvKey" class="v">--</span></div>
+          <div class="kv-row"><span class="k">Beam Air 狀態</span><span id="kvAir" class="v">--</span></div>
+          <div class="kv-row"><span class="k">系統警告 / 錯誤</span><span id="kvErr" class="v">--</span></div>
+          <div class="kv-row"><span class="k">本機後端 (flux_api)</span><span id="kvBackend" class="v">--</span></div>
+        </div>
+      </div>
+
+      <!-- Alert Settings -->
+      <div class="card">
+        <div class="card-title">
+          <span>警示門檻與通知設定</span>
+          <button id="btnTestBeep" style="padding:3px 9px;font-size:0.75rem;">測試警示音</button>
+        </div>
+        <div class="form-row">
+          <label for="inWarnTemp">水溫警戒線 (°C)</label>
+          <input id="inWarnTemp" type="number" step="0.5" min="15" max="50" value="34" />
+        </div>
+        <div class="form-row">
+          <label for="inCritTemp">水溫危險線 (°C)</label>
+          <input id="inCritTemp" type="number" step="0.5" min="20" max="55" value="38" />
+        </div>
+        <div class="form-row">
+          <label for="inMinFlow">低水流門檻 (Hz)</label>
+          <input id="inMinFlow" type="number" step="1" min="0" max="200" value="10" />
+        </div>
+        <div class="form-row">
+          <label for="inSound">過溫時播放警示音</label>
+          <input id="inSound" type="checkbox" checked />
+        </div>
+        <div class="form-row">
+          <label for="inNotify">啟用桌面推播通知</label>
+          <input id="inNotify" type="checkbox" checked />
+        </div>
+        <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px;">
+          <span id="saveMsg" style="font-size:0.8rem;color:var(--green);align-self:center;"></span>
+          <button id="btnSaveSettings" class="primary">儲存設定</button>
+        </div>
+      </div>
+
+      <!-- Event Log -->
+      <div class="card">
+        <div class="card-title"><span>系統事件紀錄</span></div>
+        <div id="eventList" class="event-list">
+          <div class="event-item"><span class="ts">--:--:--</span><span>等待連線...</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Extended Hardware Diagnostics -->
+    <div class="card">
+      <div class="card-title">
+        <span>進階硬體與連線診斷 SYSTEM DIAGNOSTICS</span>
+        <span id="diagRttBadge" style="font-size:0.78rem;">延遲: -- ms</span>
+      </div>
+      <div class="diag-grid">
+        <div class="kv-row"><span class="k">主控板 UART 連線</span><span id="kvUart" class="v">--</span></div>
+        <div class="kv-row"><span class="k">USB 相機速率</span><span id="kvCamSpeed" class="v">--</span></div>
+        <div class="kv-row"><span class="k">區網回應延遲 (RTT)</span><span id="kvRtt" class="v">--</span></div>
+        <div class="kv-row"><span class="k">對焦探針 / 異常</span><span id="kvProbe" class="v">--</span></div>
+        <div class="kv-row"><span class="k">X 軸加速度設定</span><span id="kvXAcc" class="v">--</span></div>
+        <div class="kv-row"><span class="k">電源管理狀態</span><span id="kvPowerMgmt" class="v">--</span></div>
+        <div class="kv-row"><span class="k">雷射安全等級</span><span id="kvLaserClass" class="v">--</span></div>
+        <div class="kv-row"><span class="k">工作 Session / Task</span><span id="kvSession" class="v">--</span></div>
+        <div class="kv-row"><span class="k">樹莓派序號 (Pi Serial)</span><span id="kvPiSerial" class="v">--</span></div>
+        <div class="kv-row"><span class="k">擴充模組 (Submodule)</span><span id="kvSubmodule" class="v">--</span></div>
+        <div class="kv-row"><span class="k">相機數量</span><span id="kvCamNum" class="v">--</span></div>
+        <div class="kv-row"><span class="k">韌體更新狀態</span><span id="kvFwUpdate" class="v">--</span></div>
+      </div>
+    </div>
+
+    <!-- Raw JSON Inspector -->
+    <details class="raw-box" id="rawDetails">
+      <summary>檢視機器回傳的完整原始數據 (Raw JSON Diagnostics)</summary>
+      <pre id="rawJsonPre" class="raw-json">等待數據...</pre>
+    </details>
+  </div>
+
+  <script>
+    const app = {
+      state: null,
+      history: [],
+      events: [],
+      rangeLimit: 200,
+      mutedUntil: 0,
+      lastBeepAt: 0,
+      lastNotifiedLevel: "normal",
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    // --- Audio Alert (Web Audio API) ---
+    function playBeep(urgent = false) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = urgent ? "sawtooth" : "sine";
+        osc.frequency.value = urgent ? 880 : 660;
+        gain.gain.value = 0.14;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => {
+          osc.stop();
+          ctx.close();
+        }, urgent ? 380 : 220);
+      } catch {}
+    }
+
+    function sendDesktopNotification(title, body) {
+      if (!("Notification" in window)) return;
+      if (Notification.permission === "granted") {
+        new Notification(title, { body });
+      }
+    }
+
+    function checkClientAlerts(temp, settings) {
+      if (typeof temp !== "number" || !settings) return;
+      const now = Date.now();
+      let level = "normal";
+      if (temp >= settings.critTemp) level = "crit";
+      else if (temp >= settings.warnTemp) level = "warn";
+
+      const isMuted = now < app.mutedUntil;
+      $("btnMute").style.display = level !== "normal" ? "inline-block" : "none";
+
+      if (level !== "normal" && !isMuted && settings.soundEnabled) {
+        const interval = level === "crit" ? 5000 : 15000;
+        if (now - app.lastBeepAt >= interval) {
+          app.lastBeepAt = now;
+          playBeep(level === "crit");
+        }
+      }
+
+      if (level !== app.lastNotifiedLevel) {
+        if (level === "crit" && settings.notifyEnabled) {
+          sendDesktopNotification("FLUX beamo II 危險過溫！", `水箱溫度已達 ${temp.toFixed(1)}°C，請立即檢查冷卻系統！`);
+        } else if (level === "warn" && settings.notifyEnabled) {
+          sendDesktopNotification("FLUX beamo II 水溫警戒", `水箱溫度已超過 ${settings.warnTemp}°C（目前 ${temp.toFixed(1)}°C）`);
+        }
+        app.lastNotifiedLevel = level;
+      }
+    }
+
+    // --- UI Rendering ---
+    function formatTime(ts) {
+      if (!ts) return "--";
+      return new Date(ts).toLocaleTimeString("zh-TW", { hour12: false });
+    }
+
+    function statusClass(label, stId) {
+      if (!label) return "idle";
+      const up = label.toUpperCase();
+      if (up === "RUNNING" || stId === 16) return "running";
+      if (up.includes("PAUSE") || stId === 32 || stId === 48) return "paused";
+      if (up === "COMPLETED" || stId === 64) return "completed";
+      if (up === "ALARM" || up === "FATAL" || stId === 256 || stId === 512) return "alarm";
+      return "idle";
+    }
+
+    function renderAll() {
+      const s = app.state;
+      if (!s) return;
+      const r = s.report || {};
+      const ls = s.lastSensors || {};
+      const m = s.machine || {};
+      const di = s.deviceInfo || {};
+      const ex = s.extras || {};
+      const cfg = s.settings || { warnTemp: 34, critTemp: 38, minWaterFlow: 10 };
+      const isLiveSensor = typeof r.water_temperature === "number";
+      const sensors = isLiveSensor ? r : ls;
+
+      // Header
+      $("machineName").textContent = di.nickname || m.name || "FLUX beamo II 系統監控儀表板";
+      $("metaIp").textContent = `IP: ${m.ipaddr || "--"}`;
+      $("metaModel").textContent = `型號: ${(di.model || m.model || "--").toUpperCase()}`;
+      $("metaFw").textContent = `韌體: v${di.version || m.version || "--"}`;
+      $("metaSerial").textContent = `序號: ${di.serial || m.serial || "--"}`;
+      $("metaUpdated").textContent = `最後更新: ${formatTime(s.connection?.lastUpdate)}`;
+
+      const dot = $("connDot");
+      dot.className = "logo-dot";
+      if (s.connection?.status === "connected") dot.classList.add("online");
+      else if (s.connection?.status === "occupied" || s.connection?.status === "connecting" || s.connection?.status === "discovering") dot.classList.add("warn");
+      else dot.classList.add("error");
+
+      const pill = $("statusPill");
+      const label = s.connection?.status === "occupied"
+        ? "佔用中 (RawTask)"
+        : (r.st_label || s.connection?.status || "未知");
+      pill.textContent = label;
+      pill.className = "pill " + statusClass(r.st_label, r.st_id);
+
+      // Banner
+      const banner = $("alertBanner");
+      const bannerText = $("alertBannerText");
+      const btnBannerMute = $("btnBannerMute");
+      banner.className = "banner";
+      btnBannerMute.style.display = "none";
+
+      const temp = typeof sensors.water_temperature === "number" ? sensors.water_temperature : null;
+      if (s.connection?.error) {
+        banner.classList.add("show", "crit");
+        bannerText.textContent = `連線提示：${s.connection.error}`;
+      } else if (isLiveSensor && temp !== null && temp >= cfg.critTemp) {
+        banner.classList.add("show", "crit");
+        bannerText.textContent = `⚠️ 危險過溫警示！水箱溫度已達 ${temp.toFixed(1)}°C（危險門檻 ${cfg.critTemp}°C），請留意雷射管安全！`;
+        btnBannerMute.style.display = "inline-block";
+      } else if (isLiveSensor && temp !== null && temp >= cfg.warnTemp) {
+        banner.classList.add("show", "warn");
+        bannerText.textContent = `水溫偏高警戒：目前水箱溫度 ${temp.toFixed(1)}°C（已達警戒線 ${cfg.warnTemp}°C）`;
+        btnBannerMute.style.display = "inline-block";
+      } else if (s.connection?.status === "occupied") {
+        banner.classList.add("show", "info");
+        bannerText.textContent = `Beam Studio 目前正在使用機器（${s.occupiedInfo || "相機預覽 / 維護模式"}），結束後將自動恢復即時更新，下方保留最後一次讀數。`;
+      } else if (!isLiveSensor && r.st_id === 0) {
+        banner.classList.add("show", "info");
+        bannerText.textContent = `機器目前為待機 (IDLE) 狀態（beamo II 韌體僅在加工中與剛完工時回報水溫感測器；開始加工後會自動即時更新${ls.ts ? `，下方為 ${formatTime(ls.ts)} 之最後讀數` : ""}）。`;
+      }
+
+      // Water Temp Hero
+      const tempEl = $("waterTempVal");
+      const tempBadge = $("tempBadge");
+      tempEl.className = "temp-value";
+      if (temp !== null) {
+        tempEl.textContent = temp.toFixed(1);
+        if (temp >= cfg.critTemp) {
+          tempEl.classList.add("temp-crit");
+          tempBadge.textContent = "危險過溫";
+          tempBadge.className = "temp-badge pill alarm";
+        } else if (temp >= cfg.warnTemp) {
+          tempEl.classList.add("temp-warn");
+          tempBadge.textContent = "超過警戒";
+          tempBadge.className = "temp-badge pill paused";
+        } else if (temp >= cfg.warnTemp - 4) {
+          tempEl.classList.add("temp-warm");
+          tempBadge.textContent = "略微偏高";
+          tempBadge.className = "temp-badge pill paused";
+        } else {
+          tempEl.classList.add("temp-normal");
+          tempBadge.textContent = "溫度正常";
+          tempBadge.className = "temp-badge pill completed";
+        }
+        const pct = Math.max(0, Math.min(100, ((temp - 15) / (45 - 15)) * 100));
+        $("thermalNeedle").style.left = pct + "%";
+        if (isLiveSensor) checkClientAlerts(temp, cfg);
+      } else {
+        tempEl.textContent = "--.-";
+        tempEl.classList.add("temp-normal");
+      }
+
+      const warnPct = Math.max(5, Math.min(95, ((cfg.warnTemp - 15) / 30) * 100));
+      const critPct = Math.max(5, Math.min(95, ((cfg.critTemp - 15) / 30) * 100));
+      $("markerWarn").style.left = warnPct + "%";
+      $("markerWarn").textContent = `警戒 ${cfg.warnTemp}°C`;
+      $("markerCrit").style.left = critPct + "%";
+      $("markerCrit").textContent = `危險 ${cfg.critTemp}°C`;
+
+      // Temp min / avg / max & trend
+      const temps = app.history.map((p) => p.water_temp).filter((v) => typeof v === "number");
+      if (temps.length > 0) {
+        const min = Math.min(...temps);
+        const max = Math.max(...temps);
+        const avg = temps.reduce((a, b) => a + b, 0) / temps.length;
+        $("statTempMin").textContent = `${min.toFixed(1)} °C`;
+        $("statTempAvg").textContent = `${avg.toFixed(1)} °C`;
+        $("statTempMax").textContent = `${max.toFixed(1)} °C`;
+
+        const an = s.analytics || {};
+        if (typeof an.tempRatePerMin === "number") {
+          const sign = an.tempRatePerMin > 0 ? "+" : "";
+          let txt = `${an.tempRatePerMin > 0.08 ? "↗" : an.tempRatePerMin < -0.08 ? "↘" : "→"} ${sign}${an.tempRatePerMin.toFixed(2)} °C/分`;
+          if (an.minsToWarn != null) txt += `（約 ${an.minsToWarn} 分觸及警戒）`;
+          $("tempTrend").textContent = txt;
+        } else if (temps.length >= 10) {
+          const delta = temps[temps.length - 1] - temps[temps.length - 10];
+          if (delta > 0.15) $("tempTrend").textContent = `↗ 升溫中 (+${delta.toFixed(1)}°C)`;
+          else if (delta < -0.15) $("tempTrend").textContent = `↘ 降溫中 (${delta.toFixed(1)}°C)`;
+          else $("tempTrend").textContent = "→ 溫度穩定";
+        }
+      }
+
+      // Live Telemetry Cards
+      const flow = typeof sensors.water_flow_freq === "number" ? sensors.water_flow_freq : null;
+      $("waterFlowVal").textContent = flow !== null ? flow : "--";
+      const flowBadge = $("flowBadge");
+      if (flow === null) {
+        flowBadge.textContent = "--";
+        flowBadge.className = "";
+      } else if (flow < cfg.minWaterFlow && (r.st_id === 16 || sensors.laser_pwr > 0)) {
+        flowBadge.textContent = "水流過低!";
+        flowBadge.className = "badge-bad";
+      } else if (flow > 0) {
+        flowBadge.textContent = "循環正常";
+        flowBadge.className = "badge-ok";
+      } else {
+        flowBadge.textContent = "待機";
+        flowBadge.className = "";
+      }
+
+      $("airFlowVal").textContent = typeof sensors.air_flow_speed === "number" ? Math.round(sensors.air_flow_speed) : "--";
+      $("laserPwrVal").textContent = typeof sensors.laser_pwr === "number" ? sensors.laser_pwr : "--";
+      $("laserMultText").textContent = ex.laserPowerMult != null ? `倍率 ${Math.round(ex.laserPowerMult * 100)}%` : "倍率 --";
+      $("speedMultText").textContent = `速度倍率: ${ex.laserSpeedMult != null ? Math.round(ex.laserSpeedMult * 100) + "%" : "--"} ｜ 風扇: ${ex.fanSpeed != null ? Math.round(ex.fanSpeed) : "--"}`;
+
+      $("laserUsageVal").textContent = di.laser_usage ?? "--";
+      $("traveledText").textContent = typeof sensors.traveled === "number"
+        ? `本次加工移動距離: ${Math.round(sensors.traveled)} mm`
+        : "本次加工移動距離: -- mm";
+
+      const prog = typeof r.prog === "number" ? Math.max(0, Math.min(100, r.prog * 100)) : 0;
+      $("progText").textContent = typeof r.prog === "number" ? `${prog.toFixed(1)}%` : "待機中";
+      $("progFill").style.width = `${prog}%`;
+
+      const fmtDur = (sec) => {
+        if (sec == null) return "";
+        const m = Math.floor(sec / 60);
+        const ss = String(sec % 60).padStart(2, "0");
+        return `${m}分${ss}秒`;
+      };
+      const an2 = s.analytics || {};
+      const etaParts = [];
+      if (an2.elapsedSec != null) etaParts.push(`已耗時 ${fmtDur(an2.elapsedSec)}`);
+      if (an2.etaSec != null) etaParts.push(`預估剩餘 ${fmtDur(an2.etaSec)}`);
+      $("progEtaText").textContent = etaParts.join(" ｜ ");
+
+      // Job Control Buttons state
+      const stIdJob = r.st_id;
+      const inCtrl = !!s.controlMode?.active;
+      const isConnected = s.connection?.status === "connected" && !inCtrl;
+      const isRunning = stIdJob === 16 || stIdJob === 4 || stIdJob === 18;
+      const isPaused = stIdJob === 32 || stIdJob === 48 || stIdJob === 36;
+      const isFinished = stIdJob === 64 || stIdJob === 128;
+
+      $("btnJobPause").disabled = !(isConnected && isRunning);
+      $("btnJobResume").disabled = !(isConnected && isPaused);
+      $("btnJobAbort").disabled = !(isConnected && (isRunning || isPaused));
+      $("btnJobQuit").style.display = isConnected && isFinished ? "inline-block" : "none";
+
+      // Safety & Hardware
+      const doorOpen = ex.doorOpen === true || sensors.d === 0;
+      const kvDoor = $("kvDoor");
+      if (sensors.d == null && ex.doorOpen == null) {
+        kvDoor.textContent = "--";
+        kvDoor.className = "v";
+      } else if (doorOpen) {
+        kvDoor.textContent = "已開啟 (注意)";
+        kvDoor.className = "v badge-warn";
+      } else {
+        kvDoor.textContent = "已關閉 (安全)";
+        kvDoor.className = "v badge-ok";
+      }
+
+      const kvFire = $("kvFire");
+      if (sensors.fire_detect_switch == null) {
+        kvFire.textContent = "--";
+        kvFire.className = "v";
+      } else if (sensors.fire_detect_switch === 1) {
+        kvFire.textContent = "正常";
+        kvFire.className = "v badge-ok";
+      } else {
+        kvFire.textContent = `異常 (${sensors.fire_detect_switch})`;
+        kvFire.className = "v badge-bad";
+      }
+
+      const kvKey = $("kvKey");
+      kvKey.textContent = di.safety_key === "1" ? "已插入" : (di.safety_key === "0" ? "未插入" : "--");
+      kvKey.className = "v " + (di.safety_key === "1" ? "badge-ok" : "");
+
+      $("kvAir").textContent = di.beam_air_state === "1" ? "已連線" : (di.beam_air_state === "0" ? "未連線 / 關閉" : "--");
+
+      const errs = [...(r.error || []), ...(r.warning || [])];
+      const kvErr = $("kvErr");
+      if (errs.length === 0) {
+        kvErr.textContent = "無異常";
+        kvErr.className = "v badge-ok";
+      } else {
+        kvErr.textContent = errs.join(", ");
+        kvErr.className = "v badge-bad";
+      }
+
+      $("kvBackend").textContent = s.backend?.port
+        ? `Port ${s.backend.port} (${s.backend.managedByMonitor ? "獨立啟動" : "共用 Beam Studio"})`
+        : (s.backend?.status || "--");
+
+      // Extended Diagnostics
+      const kvUart = $("kvUart");
+      kvUart.textContent = di.uart_connected === "1" ? "已連線 (正常)" : (di.uart_connected === "0" ? "斷線異常!" : "--");
+      kvUart.className = "v " + (di.uart_connected === "1" ? "badge-ok" : di.uart_connected === "0" ? "badge-bad" : "");
+
+      const kvCamSpeed = $("kvCamSpeed");
+      kvCamSpeed.textContent = di.usb_cam_speed || "--";
+      kvCamSpeed.className = "v " + (di.usb_cam_speed === "480M" ? "badge-ok" : di.usb_cam_speed ? "badge-warn" : "");
+
+      const rtt = s.analytics?.rttMs;
+      const kvRtt = $("kvRtt");
+      kvRtt.textContent = rtt != null ? `${rtt} ms` : "--";
+      kvRtt.className = "v " + (rtt == null ? "" : rtt < 150 ? "badge-ok" : rtt < 500 ? "badge-warn" : "badge-bad");
+      $("diagRttBadge").textContent = rtt != null ? `延遲: ${rtt} ms` : "延遲: -- ms";
+
+      const kvProbe = $("kvProbe");
+      if (di.autofocus_error === "1") {
+        kvProbe.textContent = "對焦異常!";
+        kvProbe.className = "v badge-bad";
+      } else if (di.probe_trigger != null) {
+        kvProbe.textContent = di.probe_trigger === "1" ? "觸發中" : "正常 (未觸發)";
+        kvProbe.className = "v badge-ok";
+      } else {
+        kvProbe.textContent = "--";
+        kvProbe.className = "v";
+      }
+
+      $("kvXAcc").textContent = di.x_acc ? `${di.x_acc} mm/s²` : "--";
+      $("kvPowerMgmt").textContent = di.power_mgmt_state != null ? `State ${di.power_mgmt_state}` : "--";
+      $("kvLaserClass").textContent = di.laser_class ? `Class ${di.laser_class}` : "--";
+      $("kvSession").textContent = r.session != null ? `#${r.session} (Task ${r.task_idx ?? 0})` : "--";
+      $("kvPiSerial").textContent = di.piserial || "--";
+      $("kvCamNum").textContent = di.camera_number != null ? `${di.camera_number} 顆` : "--";
+      $("kvFwUpdate").textContent = di.fw_update_state || "--";
+
+      let subTxt = "無擴充模組";
+      if (di.head_submodule_info) {
+        try {
+          const sub = JSON.parse(di.head_submodule_info);
+          if (sub.type && sub.type !== "None") {
+            subTxt = `${sub.type} (${sub.printer_ready ? "就緒" : "未就緒"})`;
+          }
+        } catch {}
+      }
+      $("kvSubmodule").textContent = subTxt;
+
+      if ($("rawDetails").open) {
+        $("rawJsonPre").textContent = JSON.stringify(
+          { report: s.report, lastSensors: s.lastSensors, extras: s.extras, deviceInfo: s.deviceInfo, analytics: s.analytics },
+          null,
+          2
+        );
+      }
+
+      renderControlMode(s);
+      renderCamera(s);
+      renderCharts();
+    }
+
+    function renderControlMode(s) {
+      const cm = s.controlMode || {};
+      const stId = s.report?.st_id;
+      const isJobActive = stId === 16 || stId === 4 || stId === 18 || stId === 32 || stId === 48;
+      const notConnected = s.connection?.status !== "connected" && !cm.active;
+      const locked = isJobActive || cm.busy || notConnected;
+
+      const pill = $("ctrlModePill");
+      const btnExit = $("btnExitControl");
+      if (cm.active) {
+        let txt = "硬體控制模式中";
+        if (cm.autoOffAt) {
+          const leftSec = Math.max(0, Math.round((cm.autoOffAt - Date.now()) / 1000));
+          const m = Math.floor(leftSec / 60);
+          const sec = String(leftSec % 60).padStart(2, "0");
+          txt += `（${m}:${sec} 後自動結束）`;
+        }
+        pill.textContent = txt;
+        pill.className = "pill paused";
+        btnExit.style.display = "inline-block";
+        btnExit.disabled = !!cm.busy;
+      } else if (isJobActive) {
+        pill.textContent = "加工中已鎖定";
+        pill.className = "pill running";
+        btnExit.style.display = "none";
+      } else {
+        pill.textContent = "純監控模式";
+        pill.className = "pill idle";
+        btnExit.style.display = "none";
+      }
+
+      const setToggle = (btnId, stIdEl, isOn) => {
+        const b = $(btnId);
+        b.disabled = locked;
+        b.classList.toggle("on", !!isOn);
+        $(stIdEl).textContent = isOn ? "運作中 ON" : "關閉";
+      };
+
+      setToggle("btnWaterPump", "stWaterPump", cm.waterPump);
+      setToggle("btnFan", "stFan", cm.fan);
+      setToggle("btnAirPump", "stAirPump", cm.airPump);
+      setToggle("btnRedLight", "stRedLight", cm.redLight);
+
+      $("btnCoolDown5").disabled = locked;
+      $("btnCoolDown10").disabled = locked;
+      $("btnAllOff").disabled = locked || !cm.active;
+      $("btnLooseMotor").disabled = locked;
+
+      for (const id of ["btnJogYp", "btnJogYm", "btnJogXm", "btnJogXp", "btnHomeXY", "btnJogZp", "btnJogZm", "btnHomeZ", "btnGetPos", "btnUnlock"]) {
+        $(id).disabled = locked;
+      }
+
+      const pos = cm.pos || {};
+      const cfg = s.settings || {};
+      const limOn = cfg.softLimitsEnabled !== false;
+
+      $("posX").textContent = pos.x != null ? pos.x.toFixed(1) : "--";
+      $("posY").textContent = pos.y != null ? pos.y.toFixed(1) : "--";
+      $("posZ").textContent = pos.z != null ? pos.z.toFixed(1) : "--";
+
+      const setAxisColor = (elId, val, lo, hi) => {
+        const el = $(elId);
+        if (!limOn || val == null || lo == null || hi == null) {
+          el.style.color = "";
+          return;
+        }
+        if (val <= lo + 0.1 || val >= hi - 0.1) el.style.color = "var(--amber)";
+        else el.style.color = "";
+      };
+      setAxisColor("posX", pos.x, cfg.xMin, cfg.xMax);
+      setAxisColor("posY", pos.y, cfg.yMin, cfg.yMax);
+      setAxisColor("posZ", pos.z, cfg.zMin, cfg.zMax);
+
+      // Disable specific jog direction buttons if next step would exceed soft limits
+      if (!locked && limOn && cm.active) {
+        if (pos.x != null) {
+          if (pos.x - xyStep < (cfg.xMin ?? 0) - 0.05) $("btnJogXm").disabled = true;
+          if (pos.x + xyStep > (cfg.xMax ?? 355) + 0.05) $("btnJogXp").disabled = true;
+        }
+        if (pos.y != null) {
+          if (pos.y - xyStep < (cfg.yMin ?? 0) - 0.05) $("btnJogYp").disabled = true;
+          if (pos.y + xyStep > (cfg.yMax ?? 240) + 0.05) $("btnJogYm").disabled = true;
+        }
+        if (pos.z != null) {
+          if (pos.z - zStep < (cfg.zMin ?? 1) - 0.05) $("btnJogZp").disabled = true;
+          if (pos.z + zStep > (cfg.zMax ?? 25) + 0.05) $("btnJogZm").disabled = true;
+        }
+      }
+
+      if (cm.lastMsg && !$("ctrlMsg").dataset.err) {
+        $("ctrlMsg").textContent = cm.lastMsg;
+      }
+    }
+
+    async function sendControl(action, value) {
+      const msgEl = $("ctrlMsg");
+      delete msgEl.dataset.err;
+      msgEl.style.color = "var(--cyan)";
+      msgEl.textContent = "指令送出中...";
+      try {
+        const res = await fetch("/api/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, value }),
+        });
+        const json = await res.json();
+        if (!json.ok) {
+          msgEl.dataset.err = "1";
+          msgEl.style.color = "var(--red)";
+          msgEl.textContent = `失敗：${json.error || "未知錯誤"}`;
+        } else {
+          msgEl.textContent = json.controlMode?.lastMsg || "已完成";
+        }
+      } catch (e) {
+        msgEl.dataset.err = "1";
+        msgEl.style.color = "var(--red)";
+        msgEl.textContent = `連線錯誤：${e.message}`;
+      }
+    }
+
+    function renderEvents() {
+      const list = $("eventList");
+      if (!app.events.length) {
+        list.innerHTML = `<div class="event-item"><span class="ts">--:--:--</span><span>尚無事件</span></div>`;
+        return;
+      }
+      list.innerHTML = app.events
+        .slice(0, 40)
+        .map((e) => `<div class="event-item ${e.level || "info"}"><span class="ts">${formatTime(e.ts)}</span><span>${e.message}</span></div>`)
+        .join("");
+    }
+
+    // --- Lightweight Canvas Charts ---
+    function drawLineChart(canvas, seriesList, opts) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width;
+      const H = rect.height;
+      const pad = { top: 14, right: 16, bottom: 26, left: 42 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      ctx.clearRect(0, 0, W, H);
+
+      const slice = app.history.slice(-app.rangeLimit);
+      if (slice.length < 2) {
+        ctx.fillStyle = "#8a9bb8";
+        ctx.font = "13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("正在收集即時數據...", W / 2, H / 2);
+        return;
+      }
+
+      let minY = opts.minY;
+      let maxY = opts.maxY;
+      if (minY == null || maxY == null) {
+        const allVals = [];
+        for (const s of seriesList) {
+          for (const p of slice) {
+            const v = p[s.key];
+            if (typeof v === "number") allVals.push(v);
+          }
+        }
+        const lo = allVals.length ? Math.min(...allVals) : 0;
+        const hi = allVals.length ? Math.max(...allVals) : 100;
+        minY = opts.minY ?? Math.floor(lo - 2);
+        maxY = opts.maxY ?? Math.ceil(hi + 2);
+        if (maxY <= minY) maxY = minY + 5;
+      }
+
+      const toX = (i) => pad.left + (i / (slice.length - 1)) * plotW;
+      const toY = (v) => pad.top + plotH - ((v - minY) / (maxY - minY)) * plotH;
+
+      // Grid lines
+      ctx.strokeStyle = "rgba(138, 155, 184, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#8a9bb8";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "right";
+      const steps = 4;
+      for (let i = 0; i <= steps; i++) {
+        const val = minY + ((maxY - minY) * i) / steps;
+        const y = toY(val);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(W - pad.right, y);
+        ctx.stroke();
+        ctx.fillText(opts.formatY ? opts.formatY(val) : Math.round(val), pad.left - 6, y + 4);
+      }
+
+      // Time labels
+      ctx.textAlign = "center";
+      const timeMarks = [0, Math.floor(slice.length / 2), slice.length - 1];
+      for (const idx of timeMarks) {
+        ctx.fillText(formatTime(slice[idx].ts), toX(idx), H - 6);
+      }
+
+      // Threshold lines
+      if (opts.thresholds) {
+        for (const th of opts.thresholds) {
+          if (th.value < minY || th.value > maxY) continue;
+          const y = toY(th.value);
+          ctx.save();
+          ctx.setLineDash([5, 5]);
+          ctx.strokeStyle = th.color;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y);
+          ctx.lineTo(W - pad.right, y);
+          ctx.stroke();
+          ctx.fillStyle = th.color;
+          ctx.textAlign = "right";
+          ctx.fillText(th.label, W - pad.right - 2, y - 4);
+          ctx.restore();
+        }
+      }
+
+      // Series lines
+      for (const s of seriesList) {
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < slice.length; i++) {
+          const v = slice[i][s.key];
+          if (typeof v !== "number") continue;
+          const x = toX(i);
+          const y = toY(Math.max(minY, Math.min(maxY, v)));
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Area fill for primary series
+        if (s.fill && started) {
+          ctx.lineTo(toX(slice.length - 1), pad.top + plotH);
+          ctx.lineTo(toX(0), pad.top + plotH);
+          ctx.closePath();
+          ctx.fillStyle = s.fill;
+          ctx.fill();
+        }
+      }
+    }
+
+    function renderCharts() {
+      const cfg = app.state?.settings || { warnTemp: 34, critTemp: 38 };
+      const temps = app.history.slice(-app.rangeLimit).map((p) => p.water_temp).filter((v) => typeof v === "number");
+      const minT = temps.length ? Math.min(20, Math.floor(Math.min(...temps) - 2)) : 20;
+      const maxT = temps.length ? Math.max(cfg.critTemp + 2, Math.ceil(Math.max(...temps) + 2)) : 42;
+
+      drawLineChart(
+        $("tempChart"),
+        [{ key: "water_temp", color: "#22d3ee", fill: "rgba(34, 211, 238, 0.12)" }],
+        {
+          minY: minT,
+          maxY: maxT,
+          formatY: (v) => v.toFixed(0) + "°",
+          thresholds: [
+            { value: cfg.warnTemp, color: "#f59e0b", label: `警戒 ${cfg.warnTemp}°C` },
+            { value: cfg.critTemp, color: "#ef4444", label: `危險 ${cfg.critTemp}°C` },
+          ],
+        }
+      );
+
+      drawLineChart(
+        $("flowChart"),
+        [
+          { key: "water_flow", color: "#22d3ee" },
+          { key: "laser_pwr", color: "#f59e0b" },
+        ],
+        { minY: 0, maxY: 110 }
+      );
+    }
+
+    function syncSettingsForm(cfg) {
+      if (!cfg) return;
+      $("inWarnTemp").value = cfg.warnTemp;
+      $("inCritTemp").value = cfg.critTemp;
+      $("inMinFlow").value = cfg.minWaterFlow;
+      $("inSound").checked = !!cfg.soundEnabled;
+      $("inNotify").checked = !!cfg.notifyEnabled;
+      $("inSoftLimits").checked = cfg.softLimitsEnabled !== false;
+      if (cfg.xMin != null) $("inXMin").value = cfg.xMin;
+      if (cfg.xMax != null) $("inXMax").value = cfg.xMax;
+      if (cfg.yMin != null) $("inYMin").value = cfg.yMin;
+      if (cfg.yMax != null) $("inYMax").value = cfg.yMax;
+      if (cfg.zMin != null) $("inZMin").value = cfg.zMin;
+      if (cfg.zMax != null) $("inZMax").value = cfg.zMax;
+    }
+
+    async function sendJobAction(action) {
+      if (action === "abort") {
+        if (!confirm("確定要停止並中止目前的雷雕工作嗎？\n中止後將無法恢復原本的進度！")) {
+          return;
+        }
+      }
+      const msgEl = $("jobMsg");
+      msgEl.style.color = "var(--cyan)";
+      msgEl.textContent = "指令送出中...";
+      try {
+        const res = await fetch("/api/job", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const json = await res.json();
+        if (!json.ok) {
+          msgEl.style.color = "var(--red)";
+          msgEl.textContent = `失敗：${json.error || "未知錯誤"}`;
+        } else {
+          msgEl.textContent = json.message || "已送出";
+          setTimeout(() => (msgEl.textContent = ""), 4000);
+        }
+      } catch (e) {
+        msgEl.style.color = "var(--red)";
+        msgEl.textContent = `連線錯誤：${e.message}`;
+      }
+    }
+
+    // --- Camera Monitor Logic ---
+    let camImgLoading = false;
+    let camPendingFrame = null;
+    let camLoadedFrame = 0;
+
+    function loadCameraFrame(frameCount) {
+      if (!frameCount || frameCount === camLoadedFrame) return;
+      if (camImgLoading) {
+        camPendingFrame = frameCount;
+        return;
+      }
+      camImgLoading = true;
+      const url = `/api/camera/frame?v=${frameCount}`;
+      const pre = new Image();
+      pre.onload = () => {
+        camLoadedFrame = frameCount;
+        const img = $("camImg");
+        img.src = url;
+        img.style.display = "block";
+        $("camPlaceholder").style.display = "none";
+        $("camOverlayMeta").style.display = "flex";
+        $("btnCamZoom").disabled = false;
+        $("btnCamDownload").disabled = false;
+        if ($("camModal").classList.contains("open")) {
+          $("camModalImg").src = url;
+        }
+        camImgLoading = false;
+        if (camPendingFrame && camPendingFrame !== camLoadedFrame) {
+          const next = camPendingFrame;
+          camPendingFrame = null;
+          loadCameraFrame(next);
+        }
+      };
+      pre.onerror = () => {
+        camImgLoading = false;
+      };
+      pre.src = url;
+    }
+
+    function updateCameraMeta(meta) {
+      const c = app.state?.camera || {};
+      const qLabel = c.lowRes !== false ? "流暢" : "高畫質";
+      const modeLabel = (c.mode === "stream" ? "⚡ 即時串流" : `定時 ${Math.round((c.intervalMs || 3000) / 1000)}s`) + ` · ${qLabel}`;
+      $("camMetaMode").textContent = modeLabel;
+      const ts = meta?.ts || c.lastFrameAt;
+      if (ts) $("camMetaTime").textContent = formatTime(ts);
+      const sz = meta?.size || c.lastFrameSize;
+      if (sz) $("camMetaSize").textContent = `${Math.round(sz / 1024)} KB`;
+      const fps = meta?.fps != null ? meta.fps : c.fps;
+      const fpsEl = $("camMetaFps");
+      if (c.mode === "stream" && fps != null) {
+        fpsEl.style.display = "inline";
+        fpsEl.textContent = `${fps} FPS`;
+      } else {
+        fpsEl.style.display = "none";
+      }
+      if ($("camModal").classList.contains("open") && ts) {
+        $("camModalMeta").textContent = `${modeLabel} ｜ 更新於 ${formatTime(ts)}${c.mode === "stream" && fps != null ? ` ｜ ${fps} FPS` : ""}（點擊圖片或按 ESC 關閉）`;
+      }
+    }
+
+    function renderCamera(s) {
+      const c = s.camera || {};
+      const pill = $("camStatusPill");
+      const btnToggle = $("btnCamToggle");
+      const btnStream = $("btnCamStream");
+      const msgEl = $("camMsg");
+      const hasMachine = !!(s.backend?.port && s.machine?.uuid);
+
+      btnToggle.disabled = !hasMachine;
+      btnStream.disabled = !hasMachine;
+      $("btnCamSnap").disabled = !hasMachine;
+
+      const isActive = c.status === "connected" || c.status === "connecting";
+      const isStream = c.mode === "stream" && isActive;
+
+      if (c.status === "connected") {
+        pill.textContent = c.mode === "stream" ? "⚡ 即時串流中" : `定時拍 (${Math.round((c.intervalMs || 3000) / 1000)}s)`;
+        pill.className = c.mode === "stream" ? "pill paused" : "pill running";
+        btnToggle.textContent = "⏹️ 關閉鏡頭";
+        btnToggle.className = "danger";
+      } else if (c.status === "connecting") {
+        pill.textContent = "鏡頭連線中...";
+        pill.className = "pill paused";
+        btnToggle.textContent = "⏹️ 取消連線";
+        btnToggle.className = "danger";
+      } else if (c.status === "error") {
+        pill.textContent = "鏡頭錯誤";
+        pill.className = "pill error";
+        btnToggle.textContent = "📷 重新開啟鏡頭";
+        btnToggle.className = "primary";
+      } else {
+        pill.textContent = "鏡頭未開啟";
+        pill.className = "pill idle";
+        btnToggle.textContent = "📷 開啟鏡頭監看";
+        btnToggle.className = "primary";
+      }
+
+      if (isStream) {
+        btnStream.textContent = "⏱️ 切回定時拍";
+        btnStream.className = "stream-active";
+      } else {
+        btnStream.textContent = "⚡ 切換即時串流 (Streaming)";
+        btnStream.className = "";
+      }
+
+      const btnQuality = $("btnCamQuality");
+      const isLowRes = c.lowRes !== false;
+      if (isLowRes) {
+        btnQuality.textContent = "🚀 流暢畫質 (點此切高畫質)";
+        btnQuality.className = "";
+      } else {
+        btnQuality.textContent = "✨ 高畫質原圖 (點此切流暢)";
+        btnQuality.className = "primary";
+      }
+
+      const CAM_INTERVAL_OPTIONS = [1000, 3000, 5000];
+      const curMs = c.intervalMs || 3000;
+      let camIdx = CAM_INTERVAL_OPTIONS.indexOf(curMs);
+      if (camIdx === -1) camIdx = 1;
+      $("camIntSlider").value = String(camIdx);
+      $("camIntVal").textContent = `${Math.round(CAM_INTERVAL_OPTIONS[camIdx] / 1000)} 秒`;
+      $("camIntTicks").querySelectorAll("span").forEach((sp, i) => {
+        sp.classList.toggle("active", i === camIdx);
+      });
+
+      if (c.error) {
+        msgEl.style.color = "var(--red)";
+        msgEl.textContent = c.error;
+      } else if (msgEl.style.color === "var(--red)") {
+        msgEl.textContent = "";
+      }
+
+      if (c.frameCount > 0) {
+        loadCameraFrame(c.frameCount);
+        updateCameraMeta(c);
+      }
+    }
+
+    async function sendCameraAction(payload) {
+      const msgEl = $("camMsg");
+      msgEl.style.color = "var(--cyan)";
+      msgEl.textContent = "處理中...";
+      try {
+        const res = await fetch("/api/camera", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json();
+        if (!json.ok) {
+          msgEl.style.color = "var(--red)";
+          msgEl.textContent = `失敗：${json.error || "未知錯誤"}`;
+        } else {
+          msgEl.textContent = json.message || "已送出";
+          setTimeout(() => {
+            if (msgEl.style.color !== "var(--red)") msgEl.textContent = "";
+          }, 3000);
+        }
+      } catch (e) {
+        msgEl.style.color = "var(--red)";
+        msgEl.textContent = `連線錯誤：${e.message}`;
+      }
+    }
+
+    $("btnCamToggle").addEventListener("click", () => {
+      const st = app.state?.camera?.status;
+      if (st === "connected" || st === "connecting") {
+        sendCameraAction({ action: "stop" });
+      } else {
+        sendCameraAction({ action: "start", mode: "interval" });
+      }
+    });
+
+    $("btnCamStream").addEventListener("click", () => {
+      const c = app.state?.camera || {};
+      const isStreamActive = c.mode === "stream" && (c.status === "connected" || c.status === "connecting");
+      sendCameraAction({ action: "setMode", mode: isStreamActive ? "interval" : "stream" });
+    });
+
+    $("btnCamQuality").addEventListener("click", () => {
+      const isLowRes = app.state?.camera?.lowRes !== false;
+      sendCameraAction({ action: "setLowRes", lowRes: !isLowRes });
+    });
+
+    const CAM_INT_STEPS = [1000, 3000, 5000];
+    function applyCamIntervalIdx(idx) {
+      const i = Math.max(0, Math.min(CAM_INT_STEPS.length - 1, Number(idx)));
+      const ms = CAM_INT_STEPS[i];
+      $("camIntSlider").value = String(i);
+      $("camIntVal").textContent = `${Math.round(ms / 1000)} 秒`;
+      $("camIntTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+      const c = app.state?.camera || {};
+      if (c.mode === "stream" && (c.status === "connected" || c.status === "connecting")) {
+        sendCameraAction({ action: "setMode", mode: "interval", intervalMs: ms });
+      } else {
+        sendCameraAction({ action: "setInterval", intervalMs: ms });
+      }
+    }
+    $("camIntSlider").addEventListener("input", (e) => {
+      const i = Number(e.target.value);
+      $("camIntVal").textContent = `${Math.round(CAM_INT_STEPS[i] / 1000)} 秒`;
+      $("camIntTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+    });
+    $("camIntSlider").addEventListener("change", (e) => applyCamIntervalIdx(e.target.value));
+    $("camIntTicks").querySelectorAll("span").forEach((sp) => {
+      sp.addEventListener("click", () => applyCamIntervalIdx(sp.dataset.idx));
+    });
+
+    $("btnCamSnap").addEventListener("click", () => sendCameraAction({ action: "snap" }));
+    $("btnCamModalSnap").addEventListener("click", () => sendCameraAction({ action: "snap" }));
+
+    const openCamModal = () => {
+      if (!camLoadedFrame) return;
+      $("camModalImg").src = $("camImg").src;
+      $("camModal").classList.add("open");
+      updateCameraMeta(app.state?.camera);
+    };
+    const closeCamModal = () => $("camModal").classList.remove("open");
+
+    $("btnCamZoom").addEventListener("click", openCamModal);
+    $("camImg").addEventListener("click", openCamModal);
+    $("camModalImg").addEventListener("click", closeCamModal);
+    $("btnCamModalClose").addEventListener("click", closeCamModal);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && $("camModal").classList.contains("open")) closeCamModal();
+    });
+
+    $("btnCamDownload").addEventListener("click", () => {
+      if (!camLoadedFrame) return;
+      const a = document.createElement("a");
+      a.href = `/api/camera/frame?v=${camLoadedFrame}`;
+      a.download = `beamo2-cam-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.jpg`;
+      a.click();
+    });
+
+    // --- Job Control Listeners ---
+    $("btnJobPause").addEventListener("click", () => sendJobAction("pause"));
+    $("btnJobResume").addEventListener("click", () => sendJobAction("resume"));
+    $("btnJobAbort").addEventListener("click", () => sendJobAction("abort"));
+    $("btnJobQuit").addEventListener("click", () => sendJobAction("quit"));
+
+    // --- XYZ Jog & Home Listeners ---
+    const XY_STEPS = [1, 5, 10, 50];
+    const Z_STEPS = [0.5, 1, 5, 10];
+    let xyStep = 10;
+    let zStep = 1;
+
+    function setXyStepIdx(idx) {
+      const i = Math.max(0, Math.min(XY_STEPS.length - 1, Number(idx)));
+      xyStep = XY_STEPS[i];
+      $("xyStepSlider").value = String(i);
+      $("xyStepVal").textContent = `${xyStep} mm`;
+      $("xyStepTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+      if (app.state) renderControlMode(app.state);
+    }
+    function setZStepIdx(idx) {
+      const i = Math.max(0, Math.min(Z_STEPS.length - 1, Number(idx)));
+      zStep = Z_STEPS[i];
+      $("zStepSlider").value = String(i);
+      $("zStepVal").textContent = `${zStep} mm`;
+      $("zStepTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+      if (app.state) renderControlMode(app.state);
+    }
+
+    async function saveSoftLimits() {
+      const msg = $("limitSaveMsg");
+      const payload = {
+        softLimitsEnabled: $("inSoftLimits").checked,
+        xMin: Number($("inXMin").value),
+        xMax: Number($("inXMax").value),
+        yMin: Number($("inYMin").value),
+        yMax: Number($("inYMax").value),
+        zMin: Number($("inZMin").value),
+        zMax: Number($("inZMax").value),
+      };
+      try {
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json();
+        if (json.ok) {
+          msg.style.color = "var(--green)";
+          msg.textContent = "已套用";
+          setTimeout(() => (msg.textContent = ""), 2500);
+        } else {
+          msg.style.color = "var(--red)";
+          msg.textContent = json.error || "設定無效";
+        }
+      } catch (e) {
+        msg.style.color = "var(--red)";
+        msg.textContent = e.message;
+      }
+    }
+    $("btnSaveLimits").addEventListener("click", saveSoftLimits);
+    $("inSoftLimits").addEventListener("change", saveSoftLimits);
+
+    $("xyStepSlider").addEventListener("input", (e) => setXyStepIdx(e.target.value));
+    $("xyStepTicks").querySelectorAll("span").forEach((sp) => {
+      sp.addEventListener("click", () => setXyStepIdx(sp.dataset.idx));
+    });
+    $("zStepSlider").addEventListener("input", (e) => setZStepIdx(e.target.value));
+    $("zStepTicks").querySelectorAll("span").forEach((sp) => {
+      sp.addEventListener("click", () => setZStepIdx(sp.dataset.idx));
+    });
+
+    $("btnJogYp").addEventListener("click", () => sendControl("jog", { y: -xyStep }));
+    $("btnJogYm").addEventListener("click", () => sendControl("jog", { y: xyStep }));
+    $("btnJogXm").addEventListener("click", () => sendControl("jog", { x: -xyStep }));
+    $("btnJogXp").addEventListener("click", () => sendControl("jog", { x: xyStep }));
+    $("btnJogZp").addEventListener("click", () => sendControl("jog", { z: -zStep }));
+    $("btnJogZm").addEventListener("click", () => sendControl("jog", { z: zStep }));
+    $("btnHomeXY").addEventListener("click", () => sendControl("homeXY"));
+    $("btnHomeZ").addEventListener("click", () => sendControl("homeZ"));
+    $("btnGetPos").addEventListener("click", () => sendControl("getPos"));
+    $("btnUnlock").addEventListener("click", () => sendControl("unlock"));
+
+    // --- Hardware Control Listeners ---
+    $("btnWaterPump").addEventListener("click", () => sendControl("waterPump", !app.state?.controlMode?.waterPump));
+    $("btnFan").addEventListener("click", () => sendControl("fan", !app.state?.controlMode?.fan));
+    $("btnAirPump").addEventListener("click", () => sendControl("airPump", !app.state?.controlMode?.airPump));
+    $("btnRedLight").addEventListener("click", () => sendControl("redLight", !app.state?.controlMode?.redLight));
+    $("btnCoolDown5").addEventListener("click", () => sendControl("coolDown", 5));
+    $("btnCoolDown10").addEventListener("click", () => sendControl("coolDown", 10));
+    $("btnAllOff").addEventListener("click", () => sendControl("allOff"));
+    $("btnLooseMotor").addEventListener("click", () => sendControl("looseMotor"));
+    $("btnExitControl").addEventListener("click", () => sendControl("exit", true));
+    $("rawDetails").addEventListener("toggle", () => {
+      if ($("rawDetails").open && app.state) renderAll();
+    });
+
+    // Update countdown text every second when autoOffAt is active
+    setInterval(() => {
+      if (app.state?.controlMode?.active && app.state?.controlMode?.autoOffAt) {
+        renderControlMode(app.state);
+      }
+    }, 1000);
+
+    // --- Event Listeners ---
+    document.querySelectorAll(".range-btns button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".range-btns button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        app.rangeLimit = Number(btn.dataset.range);
+        renderCharts();
+      });
+    });
+
+    $("btnExport").addEventListener("click", () => {
+      window.location.href = "/api/export.csv";
+    });
+
+    $("btnTestBeep").addEventListener("click", () => {
+      playBeep(false);
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    });
+
+    const muteFn = () => {
+      app.mutedUntil = Date.now() + 5 * 60 * 1000;
+      $("btnMute").textContent = "已靜音 (5分)";
+      setTimeout(() => ($("btnMute").textContent = "靜音警示"), 5 * 60 * 1000);
+    };
+    $("btnMute").addEventListener("click", muteFn);
+    $("btnBannerMute").addEventListener("click", muteFn);
+
+    $("btnSaveSettings").addEventListener("click", async () => {
+      const payload = {
+        warnTemp: Number($("inWarnTemp").value),
+        critTemp: Number($("inCritTemp").value),
+        minWaterFlow: Number($("inMinFlow").value),
+        soundEnabled: $("inSound").checked,
+        notifyEnabled: $("inNotify").checked,
+      };
+      if (payload.notifyEnabled && "Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        $("saveMsg").textContent = "已儲存";
+        setTimeout(() => ($("saveMsg").textContent = ""), 2500);
+      }
+    });
+
+    window.addEventListener("resize", renderCharts);
+
+    // --- SSE Stream ---
+    function connectStream() {
+      const es = new EventSource("/api/stream");
+      es.addEventListener("init", (ev) => {
+        const data = JSON.parse(ev.data);
+        app.state = data;
+        app.history = data.history || [];
+        app.events = data.events || [];
+        syncSettingsForm(data.settings);
+        renderAll();
+        renderEvents();
+      });
+      es.addEventListener("state", (ev) => {
+        app.state = JSON.parse(ev.data);
+        renderAll();
+      });
+      es.addEventListener("point", (ev) => {
+        const pt = JSON.parse(ev.data);
+        app.history.push(pt);
+        if (app.history.length > 1800) app.history.shift();
+        renderCharts();
+      });
+      es.addEventListener("event", (ev) => {
+        const evt = JSON.parse(ev.data);
+        app.events.unshift(evt);
+        if (app.events.length > 100) app.events.length = 100;
+        renderEvents();
+      });
+      es.addEventListener("camera_frame", (ev) => {
+        const meta = JSON.parse(ev.data);
+        if (app.state?.camera) {
+          app.state.camera.frameCount = meta.frameCount;
+          app.state.camera.lastFrameAt = meta.ts;
+          app.state.camera.lastFrameSize = meta.size;
+          app.state.camera.fps = meta.fps;
+        }
+        loadCameraFrame(meta.frameCount);
+        updateCameraMeta(meta);
+      });
+      es.onerror = () => {
+        $("connDot").className = "logo-dot error";
+        $("statusPill").textContent = "與本機儀表板斷線，重連中...";
+      };
+    }
+
+    connectStream();
+  </script>
+</body>
+</html>

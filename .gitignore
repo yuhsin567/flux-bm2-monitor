@@ -1,0 +1,13 @@
+# Sensitive / machine-specific data (RSA private key, password, local settings)
+data/
+*.pem
+
+# Personal laser design files
+*.beam
+*.svg
+*.fc
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+node_modules/
