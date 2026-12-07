@@ -939,6 +939,20 @@
           <span id="camIntVal" class="slider-val">3 秒</span>
         </div>
 
+        <div class="slider-control" title="串流模式目標幀率上限（MAX 可達約 8 FPS）">
+          <span class="slider-label">串流 FPS</span>
+          <div class="slider-wrap" style="min-width:130px;">
+            <input id="camFpsSlider" type="range" min="0" max="3" step="1" value="3" />
+            <div class="slider-ticks" id="camFpsTicks">
+              <span data-idx="0">2</span>
+              <span data-idx="1">4</span>
+              <span data-idx="2">6</span>
+              <span data-idx="3" class="active">MAX</span>
+            </div>
+          </div>
+          <span id="camFpsVal" class="slider-val">MAX</span>
+        </div>
+
         <div class="slider-control" title="快門速度越快越防晃動模糊，但畫面會較暗；關閉鏡頭會自動還原為自動曝光">
           <span class="slider-label">快門</span>
           <div class="slider-wrap" style="min-width:170px;">
@@ -2046,6 +2060,17 @@
         sp.classList.toggle("active", i === camIdx);
       });
 
+      const CAM_FPS_OPTIONS = [2, 4, 6, 0];
+      const CAM_FPS_LABELS = ["2 FPS", "4 FPS", "6 FPS", "MAX"];
+      const curFps = c.streamFps ?? 0;
+      let fpsIdx = CAM_FPS_OPTIONS.indexOf(curFps);
+      if (fpsIdx === -1) fpsIdx = 3;
+      $("camFpsSlider").value = String(fpsIdx);
+      $("camFpsVal").textContent = CAM_FPS_LABELS[fpsIdx];
+      $("camFpsTicks").querySelectorAll("span").forEach((sp, i) => {
+        sp.classList.toggle("active", i === fpsIdx);
+      });
+
       const CAM_EXP_OPTIONS = ["auto", 500, 200, 100, 50];
       const CAM_EXP_LABELS = ["自動", "1/20s", "1/50s", "1/100s", "1/200s"];
       const curExp = c.exposure ?? "auto";
@@ -2138,6 +2163,25 @@
     $("camIntSlider").addEventListener("change", (e) => applyCamIntervalIdx(e.target.value));
     $("camIntTicks").querySelectorAll("span").forEach((sp) => {
       sp.addEventListener("click", () => applyCamIntervalIdx(sp.dataset.idx));
+    });
+
+    const CAM_FPS_STEPS = [2, 4, 6, 0];
+    const CAM_FPS_TEXTS = ["2 FPS", "4 FPS", "6 FPS", "MAX"];
+    function applyCamFpsIdx(idx) {
+      const i = Math.max(0, Math.min(CAM_FPS_STEPS.length - 1, Number(idx)));
+      $("camFpsSlider").value = String(i);
+      $("camFpsVal").textContent = CAM_FPS_TEXTS[i];
+      $("camFpsTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+      sendCameraAction({ action: "setStreamFps", streamFps: CAM_FPS_STEPS[i] });
+    }
+    $("camFpsSlider").addEventListener("input", (e) => {
+      const i = Number(e.target.value);
+      $("camFpsVal").textContent = CAM_FPS_TEXTS[i];
+      $("camFpsTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+    });
+    $("camFpsSlider").addEventListener("change", (e) => applyCamFpsIdx(e.target.value));
+    $("camFpsTicks").querySelectorAll("span").forEach((sp) => {
+      sp.addEventListener("click", () => applyCamFpsIdx(sp.dataset.idx));
     });
 
     const CAM_EXP_STEPS = ["auto", 500, 200, 100, 50];

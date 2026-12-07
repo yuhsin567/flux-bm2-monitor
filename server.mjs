@@ -148,6 +148,7 @@ const state = {
     status: "off", // off | connecting | connected | error
     mode: "interval", // interval | stream
     intervalMs: 3000,
+    streamFps: 0, // 0 = MAX (~8 FPS), or 2 | 4 | 6
     lowRes: true,
     exposure: "auto", // "auto" | number (V4L2 0.1ms units, e.g. 500=1/20s, 200=1/50s, 100=1/100s, 50=1/200s)
     frameCount: 0,
@@ -1530,7 +1531,19 @@ class FluxMonitorClient {
           this.cameraTimer = setTimeout(() => this.requestCameraFrame(), state.camera.intervalMs);
         } else if (state.camera.mode === "stream") {
           if (this.cameraStreamFallback) {
-            this.cameraTimer = setTimeout(() => this.requestCameraFrame(), 80);
+            const targetFps = Number(state.camera.streamFps || 0);
+            if (targetFps <= 0) {
+              this.requestCameraFrame();
+            } else {
+              const targetPeriod = Math.round(1000 / targetFps);
+              const elapsed = this.cameraReqSentAt ? now - this.cameraReqSentAt : 0;
+              const delay = Math.max(0, targetPeriod - elapsed);
+              if (delay === 0) {
+                this.requestCameraFrame();
+              } else {
+                this.cameraTimer = setTimeout(() => this.requestCameraFrame(), delay);
+              }
+            }
           } else {
             this.cameraStreamFrames = (this.cameraStreamFrames || 0) + 1;
             if (this.cameraStreamFrames < 2) {
@@ -1569,6 +1582,7 @@ class FluxMonitorClient {
     }
 
     this.cameraInFlight = true;
+    this.cameraReqSentAt = Date.now();
     const cmd = state.camera.lowRes ? "require_frame l" : "require_frame";
     try {
       this.cameraWs.send(cmd);
@@ -1666,6 +1680,19 @@ class FluxMonitorClient {
       }
       broadcastState();
       return `定時抓圖間隔已設為 ${(ms / 1000).toFixed(0)} 秒`;
+    }
+
+    if (action === "setStreamFps") {
+      const fps = Number(payload.streamFps);
+      if (!Number.isFinite(fps) || fps < 0 || fps > 15) {
+        throw new Error("FPS 上限需為 0 (MAX) 或 1～15");
+      }
+      state.camera.streamFps = Math.round(fps);
+      this.cameraFrameTimes = [];
+      broadcastState();
+      return state.camera.streamFps === 0
+        ? "串流幀率已設為 MAX (最高約 8 FPS)"
+        : `串流幀率上限已設為 ${state.camera.streamFps} FPS`;
     }
 
     if (action === "setLowRes") {
