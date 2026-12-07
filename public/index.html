@@ -924,7 +924,7 @@
 
       <div class="cam-controls">
         <button id="btnCamStream">⚡ 切換即時串流 (Streaming)</button>
-        <button id="btnCamQuality" title="切換鏡頭解析度：流暢 640×480 (最高約 8 FPS) 或 高畫質 8MP 原圖 (最高約 2.3 FPS)">🚀 流暢 640×480</button>
+        <button id="btnCamQuality" title="切換鏡頭解析度：流暢 480p (最高約 8~12 FPS) 或 高畫質 8MP 原圖 (最高約 2.3 FPS)">🚀 流暢 480p</button>
 
         <div class="slider-control" title="定時抓圖間隔 (1 / 3 / 5 秒)">
           <span class="slider-label">更新間隔</span>
@@ -2043,10 +2043,10 @@
       const btnQuality = $("btnCamQuality");
       const isLowRes = c.lowRes !== false;
       if (isLowRes) {
-        btnQuality.textContent = "🚀 流暢 640×480（點切 8MP）";
+        btnQuality.textContent = "🚀 流暢 480p（點切 8MP）";
         btnQuality.className = "";
       } else {
-        btnQuality.textContent = "✨ 高畫質 8MP（點切 640×480）";
+        btnQuality.textContent = "✨ 高畫質 8MP（點切 480p）";
         btnQuality.className = "primary";
       }
 

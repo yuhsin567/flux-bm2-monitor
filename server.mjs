@@ -390,6 +390,9 @@ class FluxMonitorClient {
     this.cameraStreamWatchdog = null;
     this.cameraStreamFallback = false;
     this.cameraInFlight = false;
+    this.cameraExposureDirty = false;
+    this.cameraExposureQueue = [];
+    this.cameraExposureWaitingAck = false;
     this.cameraSingleShot = false;
     this.cameraTimeoutCount = 0;
     this.cameraBuffer = null;
@@ -1275,6 +1278,8 @@ class FluxMonitorClient {
       this.cameraStreamWatchdog = null;
     }
     this.cameraInFlight = false;
+    this.cameraExposureQueue = [];
+    this.cameraExposureWaitingAck = false;
   }
 
   beginStreamingMode(ws) {
@@ -1319,18 +1324,45 @@ class FluxMonitorClient {
     }, 1200);
   }
 
-  applyCameraExposure(ws) {
+  enqueueExposureCmds(ws) {
     if (!ws || !this.cameraConnected) return;
-    try {
-      if (state.camera.exposure === "auto") {
-        ws.send("send_text set_exposure_auto:3");
-      } else {
-        const val = Math.max(10, Math.min(2000, Math.round(Number(state.camera.exposure))));
-        ws.send("send_text set_exposure_auto:1");
-        ws.send(`send_text set_exposure:${val}`);
+    this.cameraExposureDirty = false;
+    this.cameraExposureQueue = [];
+    if (state.camera.exposure === "auto") {
+      this.cameraExposureQueue.push("send_text set_exposure_auto:3");
+    } else {
+      const val = Math.max(10, Math.min(2000, Math.round(Number(state.camera.exposure))));
+      this.cameraExposureQueue.push("send_text set_exposure_auto:1");
+      this.cameraExposureQueue.push(`send_text set_exposure:${val}`);
+    }
+    this.drainExposureQueue(ws);
+  }
+
+  drainExposureQueue(ws) {
+    if (!ws || this.cameraWs !== ws || !this.cameraConnected) return;
+    if (this.cameraExposureWaitingAck) return;
+    if (this.cameraExposureQueue.length === 0) {
+      if (this.cameraExposureDirty) {
+        this.enqueueExposureCmds(ws);
+        return;
       }
+      if (state.camera.mode === "stream") {
+        if (this.cameraStreamFallback && !this.cameraInFlight) {
+          this.requestCameraFrame();
+        }
+      } else if (state.camera.mode === "interval" && !this.cameraInFlight) {
+        this.requestCameraFrame();
+      }
+      return;
+    }
+
+    const cmd = this.cameraExposureQueue.shift();
+    this.cameraExposureWaitingAck = true;
+    try {
+      ws.send(cmd);
     } catch {
-      // ignore exposure command errors
+      this.cameraExposureWaitingAck = false;
+      this.cameraExposureQueue = [];
     }
   }
 
@@ -1423,7 +1455,14 @@ class FluxMonitorClient {
         } catch {
           return;
         }
-        if (msg.status === "connecting" || msg.status === "pong" || msg.status === "ok" || msg.status === "frame") {
+        if (msg.status === "connecting" || msg.status === "pong" || msg.status === "frame") {
+          return;
+        }
+        if (msg.status === "ok") {
+          if (this.cameraExposureWaitingAck) {
+            this.cameraExposureWaitingAck = false;
+            this.drainExposureQueue(ws);
+          }
           return;
         }
         if (msg.status === "connected") {
@@ -1441,7 +1480,14 @@ class FluxMonitorClient {
           broadcastState();
 
           if (state.camera.exposure !== "auto") {
-            this.applyCameraExposure(ws);
+            if (state.camera.mode === "stream" && !this.cameraSingleShot) {
+              const model = String(state.machine?.model || "").toLowerCase();
+              if (model === "fbm2") {
+                this.cameraStreamFallback = true;
+              }
+            }
+            this.enqueueExposureCmds(ws);
+            return;
           }
 
           if (state.camera.mode === "stream" && !this.cameraSingleShot) {
@@ -1527,6 +1573,10 @@ class FluxMonitorClient {
       }
 
       if (this.cameraConnected && this.cameraWs === ws) {
+        if (this.cameraExposureDirty) {
+          this.enqueueExposureCmds(ws);
+          return;
+        }
         if (state.camera.mode === "interval") {
           this.cameraTimer = setTimeout(() => this.requestCameraFrame(), state.camera.intervalMs);
         } else if (state.camera.mode === "stream") {
@@ -1575,7 +1625,7 @@ class FluxMonitorClient {
   }
 
   requestCameraFrame() {
-    if (!this.cameraWs || !this.cameraConnected || this.cameraInFlight) return;
+    if (!this.cameraWs || !this.cameraConnected || this.cameraInFlight || this.cameraExposureWaitingAck) return;
     if (this.cameraTimer) {
       clearTimeout(this.cameraTimer);
       this.cameraTimer = null;
@@ -1716,9 +1766,13 @@ class FluxMonitorClient {
         state.camera.exposure = Math.round(val);
       }
       if (this.cameraConnected && this.cameraWs) {
-        this.applyCameraExposure(this.cameraWs);
-        if (state.camera.mode === "interval" && !this.cameraInFlight) {
-          setTimeout(() => this.requestCameraFrame(), 150);
+        if (this.cameraTimer) {
+          clearTimeout(this.cameraTimer);
+          this.cameraTimer = null;
+        }
+        this.cameraExposureDirty = true;
+        if (!this.cameraInFlight && !this.cameraExposureWaitingAck) {
+          this.enqueueExposureCmds(this.cameraWs);
         }
       }
       broadcastState();
