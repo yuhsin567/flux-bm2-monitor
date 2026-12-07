@@ -97,3 +97,11 @@ FLUX_API_PATH="/path/to/flux_api" node server.mjs
 | `start.sh` / `stop.sh` | macOS / Linux 啟動／關閉腳本 |
 | `data/monitor_rsa.pem` | 自動產生的機台配對用 RSA 金鑰 |
 | `data/settings.json` | 警示門檻與 XYZ 警戒線設定 |
+
+---
+
+## 實測環境與相容性備註
+
+- **適用硬體**：FLUX **beamo II**（機型代碼 `fbm2`）
+- **實測韌體版本**：**v6.5.3**
+- 其他使用 Beam Studio `flux_api` 的 FLUX 機型理論上可相容基本感測與鏡頭監看，但遠端硬體控制指令、機械原點與 XYZ 警戒線範圍需依實際機型微調。
