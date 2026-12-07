@@ -955,14 +955,15 @@
 
         <div class="slider-control" title="快門速度越快越防晃動模糊，但畫面會較暗；關閉鏡頭會自動還原為自動曝光">
           <span class="slider-label">快門</span>
-          <div class="slider-wrap" style="min-width:170px;">
-            <input id="camExpSlider" type="range" min="0" max="4" step="1" value="0" />
+          <div class="slider-wrap" style="min-width:210px;">
+            <input id="camExpSlider" type="range" min="0" max="5" step="1" value="0" />
             <div class="slider-ticks" id="camExpTicks">
               <span data-idx="0" class="active">自動</span>
               <span data-idx="1">1/20</span>
               <span data-idx="2">1/50</span>
               <span data-idx="3">1/100</span>
               <span data-idx="4">1/200</span>
+              <span data-idx="5">1/500</span>
             </div>
           </div>
           <span id="camExpVal" class="slider-val" style="min-width:52px;">自動</span>
@@ -2071,8 +2072,8 @@
         sp.classList.toggle("active", i === fpsIdx);
       });
 
-      const CAM_EXP_OPTIONS = ["auto", 500, 200, 100, 50];
-      const CAM_EXP_LABELS = ["自動", "1/20s", "1/50s", "1/100s", "1/200s"];
+      const CAM_EXP_OPTIONS = ["auto", 500, 200, 100, 50, 20];
+      const CAM_EXP_LABELS = ["自動", "1/20s", "1/50s", "1/100s", "1/200s", "1/500s"];
       const curExp = c.exposure ?? "auto";
       let expIdx = CAM_EXP_OPTIONS.indexOf(curExp);
       if (expIdx === -1) expIdx = 0;
@@ -2184,8 +2185,8 @@
       sp.addEventListener("click", () => applyCamFpsIdx(sp.dataset.idx));
     });
 
-    const CAM_EXP_STEPS = ["auto", 500, 200, 100, 50];
-    const CAM_EXP_TEXTS = ["自動", "1/20s", "1/50s", "1/100s", "1/200s"];
+    const CAM_EXP_STEPS = ["auto", 500, 200, 100, 50, 20];
+    const CAM_EXP_TEXTS = ["自動", "1/20s", "1/50s", "1/100s", "1/200s", "1/500s"];
     function applyCamExpIdx(idx) {
       const i = Math.max(0, Math.min(CAM_EXP_STEPS.length - 1, Number(idx)));
       $("camExpSlider").value = String(i);
