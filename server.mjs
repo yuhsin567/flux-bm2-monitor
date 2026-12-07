@@ -149,6 +149,7 @@ const state = {
     mode: "interval", // interval | stream
     intervalMs: 3000,
     lowRes: true,
+    exposure: "auto", // "auto" | number (V4L2 0.1ms units, e.g. 500=1/20s, 200=1/50s, 100=1/100s, 50=1/200s)
     frameCount: 0,
     lastFrameAt: null,
     lastFrameSize: 0,
@@ -1317,8 +1318,24 @@ class FluxMonitorClient {
     }, 1200);
   }
 
+  applyCameraExposure(ws) {
+    if (!ws || !this.cameraConnected) return;
+    try {
+      if (state.camera.exposure === "auto") {
+        ws.send("send_text set_exposure_auto:3");
+      } else {
+        const val = Math.max(10, Math.min(2000, Math.round(Number(state.camera.exposure))));
+        ws.send("send_text set_exposure_auto:1");
+        ws.send(`send_text set_exposure:${val}`);
+      }
+    } catch {
+      // ignore exposure command errors
+    }
+  }
+
   stopCamera(logEvent = true) {
     this.clearCameraTimers();
+    const wasConnected = this.cameraConnected;
     this.cameraConnected = false;
     this.cameraSingleShot = false;
     this.cameraTimeoutCount = 0;
@@ -1328,6 +1345,10 @@ class FluxMonitorClient {
     this.cameraWs = null;
     if (ws) {
       try {
+        // Restore auto-exposure before closing so Beam Studio previews stay properly exposed
+        if (wasConnected && state.camera.exposure !== "auto") {
+          try { ws.send("send_text set_exposure_auto:3"); } catch {}
+        }
         ws.onopen = null;
         ws.onmessage = null;
         ws.onclose = null;
@@ -1417,6 +1438,10 @@ class FluxMonitorClient {
             addEvent("info", `機內鏡頭已連線：${label}`);
           }
           broadcastState();
+
+          if (state.camera.exposure !== "auto") {
+            this.applyCameraExposure(ws);
+          }
 
           if (state.camera.mode === "stream" && !this.cameraSingleShot) {
             this.beginStreamingMode(ws);
@@ -1650,6 +1675,29 @@ class FluxMonitorClient {
         this.requestCameraFrame();
       }
       return state.camera.lowRes ? "已切換為流暢畫質 (低解析)" : "已切換為高畫質 (原圖)";
+    }
+
+    if (action === "setExposure") {
+      const exp = payload.exposure;
+      if (exp === "auto") {
+        state.camera.exposure = "auto";
+      } else {
+        const val = Number(exp);
+        if (!Number.isFinite(val) || val < 10 || val > 2000) {
+          throw new Error("曝光值需為 auto 或 10～2000");
+        }
+        state.camera.exposure = Math.round(val);
+      }
+      if (this.cameraConnected && this.cameraWs) {
+        this.applyCameraExposure(this.cameraWs);
+        if (state.camera.mode === "interval" && !this.cameraInFlight) {
+          setTimeout(() => this.requestCameraFrame(), 150);
+        }
+      }
+      broadcastState();
+      return state.camera.exposure === "auto"
+        ? "快門已切換為自動曝光 (AE)"
+        : `快門已設為約 1/${Math.round(10000 / state.camera.exposure)} 秒 (曝光 ${state.camera.exposure})`;
     }
 
     if (action === "snap") {

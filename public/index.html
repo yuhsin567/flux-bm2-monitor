@@ -939,6 +939,21 @@
           <span id="camIntVal" class="slider-val">3 秒</span>
         </div>
 
+        <div class="slider-control" title="快門速度越快越防晃動模糊，但畫面會較暗；關閉鏡頭會自動還原為自動曝光">
+          <span class="slider-label">快門</span>
+          <div class="slider-wrap" style="min-width:170px;">
+            <input id="camExpSlider" type="range" min="0" max="4" step="1" value="0" />
+            <div class="slider-ticks" id="camExpTicks">
+              <span data-idx="0" class="active">自動</span>
+              <span data-idx="1">1/20</span>
+              <span data-idx="2">1/50</span>
+              <span data-idx="3">1/100</span>
+              <span data-idx="4">1/200</span>
+            </div>
+          </div>
+          <span id="camExpVal" class="slider-val" style="min-width:52px;">自動</span>
+        </div>
+
         <button id="btnCamSnap">🔄 單拍刷新</button>
         <button id="btnCamZoom" disabled>🔍 放大檢視</button>
         <button id="btnCamDownload" disabled>💾 下載快照</button>
@@ -1946,7 +1961,8 @@
     function updateCameraMeta(meta) {
       const c = app.state?.camera || {};
       const qLabel = c.lowRes !== false ? "流暢" : "高畫質";
-      const modeLabel = (c.mode === "stream" ? "⚡ 即時串流" : `定時 ${Math.round((c.intervalMs || 3000) / 1000)}s`) + ` · ${qLabel}`;
+      const expLabel = c.exposure && c.exposure !== "auto" ? ` · 1/${Math.round(10000 / c.exposure)}s` : "";
+      const modeLabel = (c.mode === "stream" ? "⚡ 即時串流" : `定時 ${Math.round((c.intervalMs || 3000) / 1000)}s`) + ` · ${qLabel}${expLabel}`;
       $("camMetaMode").textContent = modeLabel;
       const ts = meta?.ts || c.lastFrameAt;
       if (ts) $("camMetaTime").textContent = formatTime(ts);
@@ -2030,6 +2046,17 @@
         sp.classList.toggle("active", i === camIdx);
       });
 
+      const CAM_EXP_OPTIONS = ["auto", 500, 200, 100, 50];
+      const CAM_EXP_LABELS = ["自動", "1/20s", "1/50s", "1/100s", "1/200s"];
+      const curExp = c.exposure ?? "auto";
+      let expIdx = CAM_EXP_OPTIONS.indexOf(curExp);
+      if (expIdx === -1) expIdx = 0;
+      $("camExpSlider").value = String(expIdx);
+      $("camExpVal").textContent = CAM_EXP_LABELS[expIdx];
+      $("camExpTicks").querySelectorAll("span").forEach((sp, i) => {
+        sp.classList.toggle("active", i === expIdx);
+      });
+
       if (c.error) {
         msgEl.style.color = "var(--red)";
         msgEl.textContent = c.error;
@@ -2111,6 +2138,25 @@
     $("camIntSlider").addEventListener("change", (e) => applyCamIntervalIdx(e.target.value));
     $("camIntTicks").querySelectorAll("span").forEach((sp) => {
       sp.addEventListener("click", () => applyCamIntervalIdx(sp.dataset.idx));
+    });
+
+    const CAM_EXP_STEPS = ["auto", 500, 200, 100, 50];
+    const CAM_EXP_TEXTS = ["自動", "1/20s", "1/50s", "1/100s", "1/200s"];
+    function applyCamExpIdx(idx) {
+      const i = Math.max(0, Math.min(CAM_EXP_STEPS.length - 1, Number(idx)));
+      $("camExpSlider").value = String(i);
+      $("camExpVal").textContent = CAM_EXP_TEXTS[i];
+      $("camExpTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+      sendCameraAction({ action: "setExposure", exposure: CAM_EXP_STEPS[i] });
+    }
+    $("camExpSlider").addEventListener("input", (e) => {
+      const i = Number(e.target.value);
+      $("camExpVal").textContent = CAM_EXP_TEXTS[i];
+      $("camExpTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+    });
+    $("camExpSlider").addEventListener("change", (e) => applyCamExpIdx(e.target.value));
+    $("camExpTicks").querySelectorAll("span").forEach((sp) => {
+      sp.addEventListener("click", () => applyCamExpIdx(sp.dataset.idx));
     });
 
     $("btnCamSnap").addEventListener("click", () => sendCameraAction({ action: "snap" }));
