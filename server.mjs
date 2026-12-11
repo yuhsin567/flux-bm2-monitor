@@ -75,6 +75,7 @@ const DEFAULT_SETTINGS = {
   notifyEnabled: true,
   machinePassword: "default",
   targetUuid: "",
+  lastMachineIp: "",
   softLimitsEnabled: true,
   xMin: 0,
   xMax: 355,
@@ -429,6 +430,12 @@ class FluxMonitorClient {
 
     ws.onopen = () => {
       console.log("[discover] Listening for FLUX devices...");
+      if (settings.lastMachineIp) {
+        try {
+          ws.send(JSON.stringify({ cmd: "poke", ipaddr: settings.lastMachineIp }));
+          ws.send(JSON.stringify({ cmd: "poketcp", ipaddr: settings.lastMachineIp }));
+        } catch {}
+      }
     };
 
     ws.onmessage = (ev) => {
@@ -447,6 +454,10 @@ class FluxMonitorClient {
 
         const isNewTarget = !state.machine || state.machine.uuid !== target.uuid;
         state.machine = target;
+        if (target.ipaddr && target.ipaddr !== settings.lastMachineIp) {
+          settings.lastMachineIp = target.ipaddr;
+          try { saveSettings(settings); } catch {}
+        }
 
         if (isNewTarget || (!this.controlWs && !this.reconnecting)) {
           this.connectMachine(port, target.uuid);
