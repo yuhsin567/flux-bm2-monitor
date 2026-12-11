@@ -753,31 +753,40 @@
       position: fixed;
       inset: 0;
       z-index: 9999;
-      background: rgba(5, 8, 15, 0.92);
+      background: #000;
       display: none;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 20px;
-      gap: 12px;
+      padding: 0;
     }
     .cam-modal.open {
       display: flex;
     }
     .cam-modal img {
-      max-width: 96vw;
-      max-height: 86vh;
+      width: 100vw;
+      height: 100vh;
+      max-width: 100vw;
+      max-height: 100vh;
       object-fit: contain;
-      border-radius: 10px;
-      border: 1px solid var(--border);
       cursor: zoom-out;
     }
     .cam-modal-bar {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
       display: flex;
       align-items: center;
       gap: 12px;
+      padding: 8px 14px;
+      background: rgba(11, 16, 26, 0.78);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
       color: var(--text);
       font-size: 0.85rem;
+      white-space: nowrap;
     }
   </style>
 </head>
@@ -2209,11 +2218,40 @@
 
     const openCamModal = () => {
       if (!camLoadedFrame) return;
+      const modal = $("camModal");
       $("camModalImg").src = $("camImg").src;
-      $("camModal").classList.add("open");
+      modal.classList.add("open");
       updateCameraMeta(app.state?.camera);
+      const reqFs = modal.requestFullscreen || modal.webkitRequestFullscreen;
+      if (reqFs) {
+        try {
+          const p = reqFs.call(modal);
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch {}
+      }
     };
-    const closeCamModal = () => $("camModal").classList.remove("open");
+    const closeCamModal = () => {
+      $("camModal").classList.remove("open");
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFs) {
+          try {
+            const p = exitFs.call(document);
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          } catch {}
+        }
+      }
+    };
+
+    const onFullscreenChange = () => {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl && $("camModal").classList.contains("open")) {
+        $("camModal").classList.remove("open");
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
     $("btnCamZoom").addEventListener("click", openCamModal);
     $("camImg").addEventListener("click", openCamModal);
