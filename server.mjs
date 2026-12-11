@@ -1486,7 +1486,7 @@ class FluxMonitorClient {
       this.stopCamera(false);
       // If monitor owns flux_api, a 10s camera connect timeout means flux_api is holding a stale
       // TCP socket to beamo II (:8888). Self-heal by recycling our own flux_api cleanly.
-      if (state.backend.managedByMonitor && spawnedFluxApi && Date.now() - this.cameraAutoRestartAt > 30000) {
+      if (state.backend.managedByMonitor && spawnedFluxApi && !state.controlMode.active && !state.controlMode.busy && Date.now() - this.cameraAutoRestartAt > 30000) {
         this.cameraAutoRestartAt = Date.now();
         this.cameraResumeAfterRestart = resumeOpts;
         state.camera.status = "connecting";
@@ -1749,7 +1749,7 @@ class FluxMonitorClient {
         return;
       }
       if (this.cameraTimeoutCount >= 3) {
-        if (state.backend.managedByMonitor && spawnedFluxApi && Date.now() - this.cameraAutoRestartAt > 30000) {
+        if (state.backend.managedByMonitor && spawnedFluxApi && !state.controlMode.active && !state.controlMode.busy && Date.now() - this.cameraAutoRestartAt > 30000) {
           const resumeOpts = { mode: state.camera.mode, intervalMs: state.camera.intervalMs, lowRes: state.camera.lowRes };
           this.cameraAutoRestartAt = Date.now();
           this.cameraResumeAfterRestart = resumeOpts;
