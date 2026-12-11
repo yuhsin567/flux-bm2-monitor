@@ -397,6 +397,8 @@ class FluxMonitorClient {
     this.cameraExposureWaitingAck = false;
     this.cameraSingleShot = false;
     this.cameraTimeoutCount = 0;
+    this.cameraAutoRestartAt = 0;
+    this.cameraResumeAfterRestart = null;
     this.cameraBuffer = null;
     this.cameraFrameTimes = [];
   }
@@ -570,6 +572,15 @@ class FluxMonitorClient {
           addEvent("info", `已連線至 ${state.machine?.name || uuid} (${state.machine?.ipaddr || "LAN"})`);
           broadcastState();
           this.startPolling();
+          if (this.cameraResumeAfterRestart) {
+            const resumeOpts = this.cameraResumeAfterRestart;
+            this.cameraResumeAfterRestart = null;
+            setTimeout(() => {
+              if (this.controlConnected && state.camera.status === "off") {
+                try { this.startCamera(resumeOpts); } catch {}
+              }
+            }, 800);
+          }
           return;
         }
 
@@ -1456,7 +1467,20 @@ class FluxMonitorClient {
     this.cameraConnectTimeout = setTimeout(() => {
       if (this.cameraWs !== ws || this.cameraConnected) return;
       console.warn("[camera] Connect timeout (10s)");
+      const resumeOpts = { mode: state.camera.mode, intervalMs: state.camera.intervalMs, lowRes: state.camera.lowRes };
       this.stopCamera(false);
+      // If monitor owns flux_api, a 10s camera connect timeout means flux_api is holding a stale
+      // TCP socket to beamo II (:8888). Self-heal by recycling our own flux_api cleanly.
+      if (state.backend.managedByMonitor && spawnedFluxApi && Date.now() - this.cameraAutoRestartAt > 30000) {
+        this.cameraAutoRestartAt = Date.now();
+        this.cameraResumeAfterRestart = resumeOpts;
+        state.camera.status = "connecting";
+        state.camera.error = "偵測到後端相機連線卡住，正在自動重置 flux_api 並重連...";
+        addEvent("warn", "鏡頭連線逾時，正在自動重置背景 flux_api 以釋放卡住的相機通道...");
+        broadcastState();
+        this.recycleManagedFluxApi();
+        return;
+      }
       state.camera.status = "error";
       state.camera.error = "鏡頭連線逾時 (10s)，請重新開啟";
       broadcastState();
@@ -1657,6 +1681,26 @@ class FluxMonitorClient {
     };
   }
 
+  recycleManagedFluxApi() {
+    if (!state.backend.managedByMonitor || !spawnedFluxApi) return;
+    console.log("[flux_api] Recycling managed flux_api to clear stale camera socket...");
+    if (this.discoverWs) {
+      try {
+        this.discoverWs.onclose = null;
+        this.discoverWs.close();
+      } catch {}
+      this.discoverWs = null;
+    }
+    this.cleanupControl();
+    try { spawnedFluxApi.kill(); } catch {}
+    spawnedFluxApi = null;
+    state.backend.port = null;
+    state.backend.status = "spawning";
+    state.discovered = [];
+    broadcastState();
+    setTimeout(() => this.start(), 1200);
+  }
+
   requestCameraFrame() {
     if (!this.cameraWs || !this.cameraConnected || this.cameraInFlight || this.cameraExposureWaitingAck) return;
     if (this.cameraTimer) {
@@ -1686,6 +1730,18 @@ class FluxMonitorClient {
         return;
       }
       if (this.cameraTimeoutCount >= 3) {
+        if (state.backend.managedByMonitor && spawnedFluxApi && Date.now() - this.cameraAutoRestartAt > 30000) {
+          const resumeOpts = { mode: state.camera.mode, intervalMs: state.camera.intervalMs, lowRes: state.camera.lowRes };
+          this.cameraAutoRestartAt = Date.now();
+          this.cameraResumeAfterRestart = resumeOpts;
+          this.stopCamera(false);
+          state.camera.status = "connecting";
+          state.camera.error = "連續取圖逾時，正在自動重置 flux_api 並恢復鏡頭...";
+          addEvent("warn", "連續 3 次取圖逾時，自動重置背景 flux_api 以恢復鏡頭");
+          broadcastState();
+          this.recycleManagedFluxApi();
+          return;
+        }
         state.camera.error = "連續 3 次取圖逾時，已自動關閉鏡頭以免影響機台工作";
         addEvent("warn", state.camera.error);
         const errCopy = state.camera.error;
