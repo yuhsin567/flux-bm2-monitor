@@ -922,7 +922,7 @@
             <span>機內鏡頭監看 CAMERA MONITOR（免直視雷射光）</span>
           </div>
           <div style="font-size:0.8rem;color:var(--muted);">
-            透過獨立 /ws/camera 通道讀取上蓋鏡頭畫面；預設每 3 秒單拍高畫質圖，不干擾機台加工，也可一鍵切換即時串流。
+            透過獨立 /ws/camera 通道讀取上蓋鏡頭畫面；使用單一 FPS 拉桿從 5 秒/張一路平滑調整到 MAX 即時串流，點擊畫面可真全螢幕檢視。
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -932,34 +932,23 @@
       </div>
 
       <div class="cam-controls">
-        <button id="btnCamStream">⚡ 切換即時串流 (Streaming)</button>
         <button id="btnCamQuality" title="切換鏡頭解析度：流暢 480p (最高約 8~12 FPS) 或 高畫質 8MP 原圖 (最高約 2.3 FPS)">🚀 流暢 480p</button>
 
-        <div class="slider-control" title="定時抓圖間隔 (1 / 3 / 5 秒)">
-          <span class="slider-label">更新間隔</span>
-          <div class="slider-wrap" style="min-width:110px;">
-            <input id="camIntSlider" type="range" min="0" max="2" step="1" value="1" />
-            <div class="slider-ticks" id="camIntTicks">
-              <span data-idx="0">1s</span>
+        <div class="slider-control" title="統一調整串流更新速度：左邊低頻省資源 (5s/3s/1s)，右邊高速串流 (2/4/6/MAX FPS)">
+          <span class="slider-label">幀率 / 速度</span>
+          <div class="slider-wrap" style="min-width:240px;">
+            <input id="camSpeedSlider" type="range" min="0" max="6" step="1" value="1" />
+            <div class="slider-ticks" id="camSpeedTicks">
+              <span data-idx="0">5s</span>
               <span data-idx="1" class="active">3s</span>
-              <span data-idx="2">5s</span>
+              <span data-idx="2">1s</span>
+              <span data-idx="3">2F</span>
+              <span data-idx="4">4F</span>
+              <span data-idx="5">6F</span>
+              <span data-idx="6">MAX</span>
             </div>
           </div>
-          <span id="camIntVal" class="slider-val">3 秒</span>
-        </div>
-
-        <div class="slider-control" title="串流模式目標幀率上限（MAX 可達約 8 FPS）">
-          <span class="slider-label">串流 FPS</span>
-          <div class="slider-wrap" style="min-width:130px;">
-            <input id="camFpsSlider" type="range" min="0" max="3" step="1" value="3" />
-            <div class="slider-ticks" id="camFpsTicks">
-              <span data-idx="0">2</span>
-              <span data-idx="1">4</span>
-              <span data-idx="2">6</span>
-              <span data-idx="3" class="active">MAX</span>
-            </div>
-          </div>
-          <span id="camFpsVal" class="slider-val">MAX</span>
+          <span id="camSpeedVal" class="slider-val" style="min-width:52px;">3 秒</span>
         </div>
 
         <div class="slider-control" title="快門速度越快越防晃動模糊，但畫面會較暗；關閉鏡頭會自動還原為自動曝光">
@@ -1982,11 +1971,30 @@
       pre.src = url;
     }
 
+    const CAM_SPEED_PERIODS = [5000, 3000, 1000, 500, 250, 167, 0];
+    const CAM_SPEED_LABELS = ["5 秒", "3 秒", "1 秒", "2 FPS", "4 FPS", "6 FPS", "MAX"];
+
+    function getCamSpeedIdx(periodMs) {
+      const p = Number(periodMs ?? 3000);
+      let idx = CAM_SPEED_PERIODS.indexOf(p);
+      if (idx !== -1) return idx;
+      if (p <= 0) return 6;
+      // Pick closest stop
+      let best = 1, bestDiff = Infinity;
+      for (let i = 0; i < CAM_SPEED_PERIODS.length - 1; i++) {
+        const diff = Math.abs(CAM_SPEED_PERIODS[i] - p);
+        if (diff < bestDiff) { bestDiff = diff; best = i; }
+      }
+      return best;
+    }
+
     function updateCameraMeta(meta) {
       const c = app.state?.camera || {};
-      const qLabel = c.lowRes !== false ? "流暢" : "高畫質";
+      const qLabel = c.lowRes !== false ? "480p" : "8MP";
       const expLabel = c.exposure && c.exposure !== "auto" ? ` · 1/${Math.round(10000 / c.exposure)}s` : "";
-      const modeLabel = (c.mode === "stream" ? "⚡ 即時串流" : `定時 ${Math.round((c.intervalMs || 3000) / 1000)}s`) + ` · ${qLabel}${expLabel}`;
+      const p = Number(c.periodMs ?? 3000);
+      const speedLabel = CAM_SPEED_LABELS[getCamSpeedIdx(p)];
+      const modeLabel = `${speedLabel} · ${qLabel}${expLabel}`;
       $("camMetaMode").textContent = modeLabel;
       const ts = meta?.ts || c.lastFrameAt;
       if (ts) $("camMetaTime").textContent = formatTime(ts);
@@ -1994,14 +2002,14 @@
       if (sz) $("camMetaSize").textContent = `${Math.round(sz / 1024)} KB`;
       const fps = meta?.fps != null ? meta.fps : c.fps;
       const fpsEl = $("camMetaFps");
-      if (c.mode === "stream" && fps != null) {
+      if (p < 1000 && fps != null) {
         fpsEl.style.display = "inline";
         fpsEl.textContent = `${fps} FPS`;
       } else {
         fpsEl.style.display = "none";
       }
       if ($("camModal").classList.contains("open") && ts) {
-        $("camModalMeta").textContent = `${modeLabel} ｜ 更新於 ${formatTime(ts)}${c.mode === "stream" && fps != null ? ` ｜ ${fps} FPS` : ""}（點擊圖片或按 ESC 關閉）`;
+        $("camModalMeta").textContent = `${modeLabel} ｜ 更新於 ${formatTime(ts)}${p < 1000 && fps != null ? ` ｜ ${fps} FPS` : ""}（點擊圖片或按 ESC 關閉）`;
       }
     }
 
@@ -2009,20 +2017,20 @@
       const c = s.camera || {};
       const pill = $("camStatusPill");
       const btnToggle = $("btnCamToggle");
-      const btnStream = $("btnCamStream");
       const msgEl = $("camMsg");
       const hasMachine = !!(s.backend?.port && s.machine?.uuid);
 
       btnToggle.disabled = !hasMachine;
-      btnStream.disabled = !hasMachine;
       $("btnCamSnap").disabled = !hasMachine;
 
-      const isActive = c.status === "connected" || c.status === "connecting";
-      const isStream = c.mode === "stream" && isActive;
+      const p = Number(c.periodMs ?? 3000);
+      const speedIdx = getCamSpeedIdx(p);
+      const speedLabel = CAM_SPEED_LABELS[speedIdx];
+      const isFast = p < 1000;
 
       if (c.status === "connected") {
-        pill.textContent = c.mode === "stream" ? "⚡ 即時串流中" : `定時拍 (${Math.round((c.intervalMs || 3000) / 1000)}s)`;
-        pill.className = c.mode === "stream" ? "pill paused" : "pill running";
+        pill.textContent = isFast ? `⚡ 串流中 (${speedLabel})` : `監看中 (${speedLabel})`;
+        pill.className = isFast ? "pill paused" : "pill running";
         btnToggle.textContent = "⏹️ 關閉鏡頭";
         btnToggle.className = "danger";
       } else if (c.status === "connecting") {
@@ -2042,14 +2050,6 @@
         btnToggle.className = "primary";
       }
 
-      if (isStream) {
-        btnStream.textContent = "⏱️ 切回定時拍";
-        btnStream.className = "stream-active";
-      } else {
-        btnStream.textContent = "⚡ 切換即時串流 (Streaming)";
-        btnStream.className = "";
-      }
-
       const btnQuality = $("btnCamQuality");
       const isLowRes = c.lowRes !== false;
       if (isLowRes) {
@@ -2060,25 +2060,10 @@
         btnQuality.className = "primary";
       }
 
-      const CAM_INTERVAL_OPTIONS = [1000, 3000, 5000];
-      const curMs = c.intervalMs || 3000;
-      let camIdx = CAM_INTERVAL_OPTIONS.indexOf(curMs);
-      if (camIdx === -1) camIdx = 1;
-      $("camIntSlider").value = String(camIdx);
-      $("camIntVal").textContent = `${Math.round(CAM_INTERVAL_OPTIONS[camIdx] / 1000)} 秒`;
-      $("camIntTicks").querySelectorAll("span").forEach((sp, i) => {
-        sp.classList.toggle("active", i === camIdx);
-      });
-
-      const CAM_FPS_OPTIONS = [2, 4, 6, 0];
-      const CAM_FPS_LABELS = ["2 FPS", "4 FPS", "6 FPS", "MAX"];
-      const curFps = c.streamFps ?? 0;
-      let fpsIdx = CAM_FPS_OPTIONS.indexOf(curFps);
-      if (fpsIdx === -1) fpsIdx = 3;
-      $("camFpsSlider").value = String(fpsIdx);
-      $("camFpsVal").textContent = CAM_FPS_LABELS[fpsIdx];
-      $("camFpsTicks").querySelectorAll("span").forEach((sp, i) => {
-        sp.classList.toggle("active", i === fpsIdx);
+      $("camSpeedSlider").value = String(speedIdx);
+      $("camSpeedVal").textContent = speedLabel;
+      $("camSpeedTicks").querySelectorAll("span").forEach((sp, i) => {
+        sp.classList.toggle("active", i === speedIdx);
       });
 
       const CAM_EXP_OPTIONS = ["auto", 500, 200, 100, 50, 20];
@@ -2136,14 +2121,8 @@
       if (st === "connected" || st === "connecting") {
         sendCameraAction({ action: "stop" });
       } else {
-        sendCameraAction({ action: "start", mode: "interval" });
+        sendCameraAction({ action: "start" });
       }
-    });
-
-    $("btnCamStream").addEventListener("click", () => {
-      const c = app.state?.camera || {};
-      const isStreamActive = c.mode === "stream" && (c.status === "connected" || c.status === "connecting");
-      sendCameraAction({ action: "setMode", mode: isStreamActive ? "interval" : "stream" });
     });
 
     $("btnCamQuality").addEventListener("click", () => {
@@ -2151,47 +2130,21 @@
       sendCameraAction({ action: "setLowRes", lowRes: !isLowRes });
     });
 
-    const CAM_INT_STEPS = [1000, 3000, 5000];
-    function applyCamIntervalIdx(idx) {
-      const i = Math.max(0, Math.min(CAM_INT_STEPS.length - 1, Number(idx)));
-      const ms = CAM_INT_STEPS[i];
-      $("camIntSlider").value = String(i);
-      $("camIntVal").textContent = `${Math.round(ms / 1000)} 秒`;
-      $("camIntTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
-      const c = app.state?.camera || {};
-      if (c.mode === "stream" && (c.status === "connected" || c.status === "connecting")) {
-        sendCameraAction({ action: "setMode", mode: "interval", intervalMs: ms });
-      } else {
-        sendCameraAction({ action: "setInterval", intervalMs: ms });
-      }
+    function applyCamSpeedIdx(idx) {
+      const i = Math.max(0, Math.min(CAM_SPEED_PERIODS.length - 1, Number(idx)));
+      $("camSpeedSlider").value = String(i);
+      $("camSpeedVal").textContent = CAM_SPEED_LABELS[i];
+      $("camSpeedTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+      sendCameraAction({ action: "setPeriod", periodMs: CAM_SPEED_PERIODS[i] });
     }
-    $("camIntSlider").addEventListener("input", (e) => {
+    $("camSpeedSlider").addEventListener("input", (e) => {
       const i = Number(e.target.value);
-      $("camIntVal").textContent = `${Math.round(CAM_INT_STEPS[i] / 1000)} 秒`;
-      $("camIntTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
+      $("camSpeedVal").textContent = CAM_SPEED_LABELS[i];
+      $("camSpeedTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
     });
-    $("camIntSlider").addEventListener("change", (e) => applyCamIntervalIdx(e.target.value));
-    $("camIntTicks").querySelectorAll("span").forEach((sp) => {
-      sp.addEventListener("click", () => applyCamIntervalIdx(sp.dataset.idx));
-    });
-
-    const CAM_FPS_STEPS = [2, 4, 6, 0];
-    const CAM_FPS_TEXTS = ["2 FPS", "4 FPS", "6 FPS", "MAX"];
-    function applyCamFpsIdx(idx) {
-      const i = Math.max(0, Math.min(CAM_FPS_STEPS.length - 1, Number(idx)));
-      $("camFpsSlider").value = String(i);
-      $("camFpsVal").textContent = CAM_FPS_TEXTS[i];
-      $("camFpsTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
-      sendCameraAction({ action: "setStreamFps", streamFps: CAM_FPS_STEPS[i] });
-    }
-    $("camFpsSlider").addEventListener("input", (e) => {
-      const i = Number(e.target.value);
-      $("camFpsVal").textContent = CAM_FPS_TEXTS[i];
-      $("camFpsTicks").querySelectorAll("span").forEach((sp, n) => sp.classList.toggle("active", n === i));
-    });
-    $("camFpsSlider").addEventListener("change", (e) => applyCamFpsIdx(e.target.value));
-    $("camFpsTicks").querySelectorAll("span").forEach((sp) => {
-      sp.addEventListener("click", () => applyCamFpsIdx(sp.dataset.idx));
+    $("camSpeedSlider").addEventListener("change", (e) => applyCamSpeedIdx(e.target.value));
+    $("camSpeedTicks").querySelectorAll("span").forEach((sp) => {
+      sp.addEventListener("click", () => applyCamSpeedIdx(sp.dataset.idx));
     });
 
     const CAM_EXP_STEPS = ["auto", 500, 200, 100, 50, 20];

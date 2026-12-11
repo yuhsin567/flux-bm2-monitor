@@ -147,11 +147,9 @@ const state = {
   },
   camera: {
     status: "off", // off | connecting | connected | error
-    mode: "interval", // interval | stream
-    intervalMs: 3000,
-    streamFps: 0, // 0 = MAX (~8 FPS), or 2 | 4 | 6
+    periodMs: 3000, // 5000=5s, 3000=3s, 1000=1s, 500=2FPS, 250=4FPS, 167=6FPS, 0=MAX
     lowRes: true,
-    exposure: "auto", // "auto" | number (V4L2 0.1ms units, e.g. 500=1/20s, 200=1/50s, 100=1/100s, 50=1/200s)
+    exposure: "auto", // "auto" | number (V4L2 0.1ms units, e.g. 500=1/20s, 200=1/50s, 100=1/100s, 50=1/200s, 20=1/500s)
     frameCount: 0,
     lastFrameAt: null,
     lastFrameSize: 0,
@@ -1388,11 +1386,7 @@ class FluxMonitorClient {
         this.enqueueExposureCmds(ws);
         return;
       }
-      if (state.camera.mode === "stream") {
-        if (this.cameraStreamFallback && !this.cameraInFlight) {
-          this.requestCameraFrame();
-        }
-      } else if (state.camera.mode === "interval" && !this.cameraInFlight) {
+      if (!this.cameraInFlight) {
         this.requestCameraFrame();
       }
       return;
@@ -1446,18 +1440,21 @@ class FluxMonitorClient {
     broadcastState();
   }
 
-  startCamera({ mode, intervalMs, lowRes, singleShot = false } = {}) {
+  formatCameraSpeed(periodMs) {
+    if (periodMs <= 0) return "MAX";
+    if (periodMs >= 1000) return `${(periodMs / 1000).toFixed(periodMs % 1000 === 0 ? 0 : 1)} 秒/張`;
+    return `${Math.round(1000 / periodMs)} FPS`;
+  }
+
+  startCamera({ periodMs, lowRes, singleShot = false } = {}) {
     const port = state.backend.port;
     const uuid = state.machine?.uuid;
     if (!port || !uuid) {
       throw new Error("尚未偵測到機器，無法開啟鏡頭");
     }
 
-    if (mode === "interval" || mode === "stream") {
-      state.camera.mode = mode;
-    }
-    if (typeof intervalMs === "number" && intervalMs >= 1000 && intervalMs <= 60000) {
-      state.camera.intervalMs = intervalMs;
+    if (typeof periodMs === "number" && periodMs >= 0 && periodMs <= 60000) {
+      state.camera.periodMs = Math.round(periodMs);
     }
     if (typeof lowRes === "boolean") {
       state.camera.lowRes = lowRes;
@@ -1482,7 +1479,7 @@ class FluxMonitorClient {
     this.cameraConnectTimeout = setTimeout(() => {
       if (this.cameraWs !== ws || this.cameraConnected) return;
       console.warn("[camera] Connect timeout (10s)");
-      const resumeOpts = { mode: state.camera.mode, intervalMs: state.camera.intervalMs, lowRes: state.camera.lowRes };
+      const resumeOpts = { periodMs: state.camera.periodMs, lowRes: state.camera.lowRes };
       this.stopCamera(false);
       // If monitor owns flux_api, a 10s camera connect timeout means flux_api is holding a stale
       // TCP socket to beamo II (:8888). Self-heal by recycling our own flux_api cleanly.
@@ -1543,30 +1540,16 @@ class FluxMonitorClient {
           state.camera.status = "connected";
           state.camera.error = null;
           if (!this.cameraSingleShot) {
-            const label =
-              state.camera.mode === "stream"
-                ? "即時串流 (Streaming)"
-                : `定時抓圖 (${(state.camera.intervalMs / 1000).toFixed(0)} 秒)`;
-            addEvent("info", `機內鏡頭已連線：${label}`);
+            addEvent("info", `機內鏡頭已連線（${this.formatCameraSpeed(state.camera.periodMs)}）`);
           }
           broadcastState();
 
           if (state.camera.exposure !== "auto") {
-            if (state.camera.mode === "stream" && !this.cameraSingleShot) {
-              const model = String(state.machine?.model || "").toLowerCase();
-              if (model === "fbm2") {
-                this.cameraStreamFallback = true;
-              }
-            }
             this.enqueueExposureCmds(ws);
             return;
           }
 
-          if (state.camera.mode === "stream" && !this.cameraSingleShot) {
-            this.beginStreamingMode(ws);
-          } else {
-            this.requestCameraFrame();
-          }
+          this.requestCameraFrame();
           return;
         }
         if (msg.status === "fatal" || msg.status === "error") {
@@ -1649,28 +1632,16 @@ class FluxMonitorClient {
           this.enqueueExposureCmds(ws);
           return;
         }
-        if (state.camera.mode === "interval") {
-          this.cameraTimer = setTimeout(() => this.requestCameraFrame(), state.camera.intervalMs);
-        } else if (state.camera.mode === "stream") {
-          if (this.cameraStreamFallback) {
-            const targetFps = Number(state.camera.streamFps || 0);
-            if (targetFps <= 0) {
-              this.requestCameraFrame();
-            } else {
-              const targetPeriod = Math.round(1000 / targetFps);
-              const elapsed = this.cameraReqSentAt ? now - this.cameraReqSentAt : 0;
-              const delay = Math.max(0, targetPeriod - elapsed);
-              if (delay === 0) {
-                this.requestCameraFrame();
-              } else {
-                this.cameraTimer = setTimeout(() => this.requestCameraFrame(), delay);
-              }
-            }
+        const period = Number(state.camera.periodMs ?? 3000);
+        if (period <= 0) {
+          this.requestCameraFrame();
+        } else {
+          const elapsed = this.cameraReqSentAt ? now - this.cameraReqSentAt : 0;
+          const delay = Math.max(0, period - elapsed);
+          if (delay === 0) {
+            this.requestCameraFrame();
           } else {
-            this.cameraStreamFrames = (this.cameraStreamFrames || 0) + 1;
-            if (this.cameraStreamFrames < 2) {
-              this.armStreamWatchdog(ws);
-            }
+            this.cameraTimer = setTimeout(() => this.requestCameraFrame(), delay);
           }
         }
       }
@@ -1750,7 +1721,7 @@ class FluxMonitorClient {
       }
       if (this.cameraTimeoutCount >= 3) {
         if (state.backend.managedByMonitor && spawnedFluxApi && !state.controlMode.active && !state.controlMode.busy && Date.now() - this.cameraAutoRestartAt > 30000) {
-          const resumeOpts = { mode: state.camera.mode, intervalMs: state.camera.intervalMs, lowRes: state.camera.lowRes };
+          const resumeOpts = { periodMs: state.camera.periodMs, lowRes: state.camera.lowRes };
           this.cameraAutoRestartAt = Date.now();
           this.cameraResumeAfterRestart = resumeOpts;
           this.stopCamera(false);
@@ -1773,17 +1744,14 @@ class FluxMonitorClient {
       state.camera.error = `等待畫面逾時 (${this.cameraTimeoutCount}/3)，稍後自動重試...`;
       broadcastState();
       if (this.cameraConnected) {
-        if (state.camera.mode === "interval") {
-          this.cameraTimer = setTimeout(() => this.requestCameraFrame(), Math.max(state.camera.intervalMs, 5000));
-        } else if (state.camera.mode === "stream" && this.cameraStreamFallback) {
-          this.cameraTimer = setTimeout(() => this.requestCameraFrame(), 1500);
-        }
+        const retryMs = Math.max(Number(state.camera.periodMs || 0), 2000);
+        this.cameraTimer = setTimeout(() => this.requestCameraFrame(), retryMs);
       }
     }, 8000);
   }
 
   handleCameraAction(payload = {}) {
-    const { action, mode, intervalMs, lowRes } = payload;
+    const { action, periodMs, lowRes } = payload;
 
     if (action === "stop") {
       this.stopCamera(true);
@@ -1791,94 +1759,42 @@ class FluxMonitorClient {
     }
 
     if (action === "start") {
-      this.startCamera({ mode, intervalMs, lowRes, singleShot: false });
+      this.startCamera({ periodMs, lowRes, singleShot: false });
       return "正在開啟機內鏡頭...";
     }
 
-    if (action === "setMode") {
-      if (mode !== "interval" && mode !== "stream") {
-        throw new Error("無效的鏡頭模式");
+    if (action === "setPeriod") {
+      const ms = Number(periodMs);
+      if (!Number.isFinite(ms) || ms < 0 || ms > 60000) {
+        throw new Error("更新週期需介於 0 (MAX) ～ 60000 ms");
       }
-      const prevMode = state.camera.mode;
-      state.camera.mode = mode;
-
-      if (!this.cameraWs || state.camera.status === "off") {
-        // Switching mode while off: start camera in the requested mode directly
-        this.startCamera({ mode, intervalMs, lowRes, singleShot: false });
-        return mode === "stream" ? "已切換並啟動即時串流" : "已切換並啟動定時抓圖";
-      }
-
-      if (mode === "stream" && prevMode !== "stream" && this.cameraConnected) {
-        // Upgrade active interval socket to streaming directly
-        this.beginStreamingMode(this.cameraWs);
-        addEvent("info", "機內鏡頭切換為即時串流 (Streaming)");
-        broadcastState();
-        return "已切換為即時串流";
-      }
-
-      if (mode === "interval" && prevMode === "stream") {
-        // If we were using pull-based streaming (fbm2), switch directly on the existing socket
-        // without closing/reopening /ws/camera (avoids flux_api CLOSE_WAIT stalls).
-        if (this.cameraStreamFallback && this.cameraConnected && this.cameraWs) {
-          if (this.cameraTimer) {
-            clearTimeout(this.cameraTimer);
-            this.cameraTimer = null;
-          }
-          this.cameraFrameTimes = [];
-          state.camera.fps = null;
-          if (typeof intervalMs === "number" && intervalMs >= 1000 && intervalMs <= 60000) {
-            state.camera.intervalMs = intervalMs;
-          }
-          if (!this.cameraInFlight && !this.cameraExposureWaitingAck) {
-            this.cameraTimer = setTimeout(() => this.requestCameraFrame(), state.camera.intervalMs);
-          }
-          addEvent("info", `機內鏡頭切回定時抓圖 (${(state.camera.intervalMs / 1000).toFixed(0)} 秒)`);
-          broadcastState();
-          return "已切回定時抓圖模式";
-        }
-        // Native enable_streaming has no disable command; reconnect cleanly in interval mode
-        this.startCamera({ mode: "interval", intervalMs, lowRes, singleShot: false });
-        return "已切回定時抓圖模式";
-      }
-
-      broadcastState();
-      return "已更新鏡頭模式";
-    }
-
-    if (action === "setInterval") {
-      const ms = Number(intervalMs);
-      if (!Number.isFinite(ms) || ms < 1000 || ms > 60000) {
-        throw new Error("更新間隔需介於 1～60 秒");
-      }
-      state.camera.intervalMs = ms;
-      if (this.cameraConnected && state.camera.mode === "interval" && !this.cameraInFlight) {
-        this.clearCameraTimers();
-        this.cameraTimer = setTimeout(() => this.requestCameraFrame(), ms);
-      }
-      broadcastState();
-      return `定時抓圖間隔已設為 ${(ms / 1000).toFixed(0)} 秒`;
-    }
-
-    if (action === "setStreamFps") {
-      const fps = Number(payload.streamFps);
-      if (!Number.isFinite(fps) || fps < 0 || fps > 15) {
-        throw new Error("FPS 上限需為 0 (MAX) 或 1～15");
-      }
-      state.camera.streamFps = Math.round(fps);
+      state.camera.periodMs = Math.round(ms);
       this.cameraFrameTimes = [];
+      if (state.camera.periodMs >= 1000) {
+        state.camera.fps = null;
+      }
+      if (this.cameraConnected && !this.cameraInFlight && !this.cameraExposureWaitingAck) {
+        if (this.cameraTimer) {
+          clearTimeout(this.cameraTimer);
+          this.cameraTimer = null;
+        }
+        this.requestCameraFrame();
+      }
       broadcastState();
-      return state.camera.streamFps === 0
-        ? "串流幀率已設為 MAX (最高約 8 FPS)"
-        : `串流幀率上限已設為 ${state.camera.streamFps} FPS`;
+      return `更新速度已設為 ${this.formatCameraSpeed(state.camera.periodMs)}`;
     }
 
     if (action === "setLowRes") {
       state.camera.lowRes = !!lowRes;
       broadcastState();
-      if (this.cameraConnected && state.camera.mode === "interval" && !this.cameraInFlight) {
+      if (this.cameraConnected && !this.cameraInFlight && !this.cameraExposureWaitingAck) {
+        if (this.cameraTimer) {
+          clearTimeout(this.cameraTimer);
+          this.cameraTimer = null;
+        }
         this.requestCameraFrame();
       }
-      return state.camera.lowRes ? "已切換為流暢畫質 (低解析)" : "已切換為高畫質 (原圖)";
+      return state.camera.lowRes ? "已切換為流暢 480p" : "已切換為高畫質 8MP";
     }
 
     if (action === "setExposure") {
@@ -1910,13 +1826,16 @@ class FluxMonitorClient {
 
     if (action === "snap") {
       if (this.cameraConnected) {
-        if (state.camera.mode === "interval") {
+        if (!this.cameraInFlight && !this.cameraExposureWaitingAck) {
+          if (this.cameraTimer) {
+            clearTimeout(this.cameraTimer);
+            this.cameraTimer = null;
+          }
           this.requestCameraFrame();
-          return "正在刷新畫面...";
         }
-        return "目前已在串流模式中";
+        return "正在刷新畫面...";
       }
-      this.startCamera({ mode: "interval", lowRes, singleShot: true });
+      this.startCamera({ lowRes, singleShot: true });
       return "正在單拍一張畫面...";
     }
 
