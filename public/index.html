@@ -968,7 +968,6 @@
         </div>
 
         <button id="btnCamSnap">🔄 單拍刷新</button>
-        <button id="btnCamZoom" disabled>🔍 放大檢視</button>
         <button id="btnCamDownload" disabled>💾 下載快照</button>
         <span id="camMsg" class="cam-msg"></span>
       </div>
@@ -1953,7 +1952,6 @@
         img.style.display = "block";
         $("camPlaceholder").style.display = "none";
         $("camOverlayMeta").style.display = "flex";
-        $("btnCamZoom").disabled = false;
         $("btnCamDownload").disabled = false;
         if ($("camModal").classList.contains("open")) {
           $("camModalImg").src = url;
@@ -2206,7 +2204,6 @@
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
-    $("btnCamZoom").addEventListener("click", openCamModal);
     $("camImg").addEventListener("click", openCamModal);
     $("camModalImg").addEventListener("click", closeCamModal);
     $("btnCamModalClose").addEventListener("click", closeCamModal);
