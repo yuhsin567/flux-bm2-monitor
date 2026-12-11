@@ -353,7 +353,8 @@ async function ensureFluxApiPort() {
   if (existing) {
     state.backend.port = existing;
     state.backend.status = "connected";
-    state.backend.managedByMonitor = false;
+    // Preserve managedByMonitor if the running flux_api is the child process we spawned
+    state.backend.managedByMonitor = !!(spawnedFluxApi && spawnedFluxApi.exitCode === null && !spawnedFluxApi.killed);
     state.backend.error = null;
     return existing;
   }
@@ -369,6 +370,7 @@ async function ensureFluxApiPort() {
 class FluxMonitorClient {
   constructor() {
     this.discoverWs = null;
+    this.discoverKeepAlive = null;
     this.controlWs = null;
     this.controlConnected = false;
     this.needsPairUuids = new Set();
@@ -432,12 +434,21 @@ class FluxMonitorClient {
 
     ws.onopen = () => {
       console.log("[discover] Listening for FLUX devices...");
-      if (settings.lastMachineIp) {
+      const pokeIp = () => {
+        if (this.discoverWs !== ws || ws.readyState !== WebSocket.OPEN) return;
         try {
-          ws.send(JSON.stringify({ cmd: "poke", ipaddr: settings.lastMachineIp }));
+          ws.send(JSON.stringify({ cmd: "poke", ipaddr: settings.lastMachineIp || "127.0.0.1" }));
+        } catch {}
+      };
+      if (settings.lastMachineIp) {
+        pokeIp();
+        try {
           ws.send(JSON.stringify({ cmd: "poketcp", ipaddr: settings.lastMachineIp }));
         } catch {}
       }
+      // Keep /ws/discover alive past fluxghost's 600s idle WebSocketBase.TIMEOUT
+      if (this.discoverKeepAlive) clearInterval(this.discoverKeepAlive);
+      this.discoverKeepAlive = setInterval(pokeIp, 120000);
     };
 
     ws.onmessage = (ev) => {
@@ -472,6 +483,10 @@ class FluxMonitorClient {
 
     ws.onclose = () => {
       console.log("[discover] Closed, retrying in 4s...");
+      if (this.discoverKeepAlive) {
+        clearInterval(this.discoverKeepAlive);
+        this.discoverKeepAlive = null;
+      }
       this.discoverWs = null;
       this.cleanupControl();
       setTimeout(() => this.start(), 4000);
@@ -1684,6 +1699,10 @@ class FluxMonitorClient {
   recycleManagedFluxApi() {
     if (!state.backend.managedByMonitor || !spawnedFluxApi) return;
     console.log("[flux_api] Recycling managed flux_api to clear stale camera socket...");
+    if (this.discoverKeepAlive) {
+      clearInterval(this.discoverKeepAlive);
+      this.discoverKeepAlive = null;
+    }
     if (this.discoverWs) {
       try {
         this.discoverWs.onclose = null;
