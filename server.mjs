@@ -387,6 +387,7 @@ class FluxMonitorClient {
     this.cameraConnected = false;
     this.cameraTimer = null;
     this.cameraFrameTimeout = null;
+    this.cameraConnectTimeout = null;
     this.cameraStreamWatchdog = null;
     this.cameraStreamFallback = false;
     this.cameraInFlight = false;
@@ -1273,6 +1274,10 @@ class FluxMonitorClient {
       clearTimeout(this.cameraFrameTimeout);
       this.cameraFrameTimeout = null;
     }
+    if (this.cameraConnectTimeout) {
+      clearTimeout(this.cameraConnectTimeout);
+      this.cameraConnectTimeout = null;
+    }
     if (this.cameraStreamWatchdog) {
       clearTimeout(this.cameraStreamWatchdog);
       this.cameraStreamWatchdog = null;
@@ -1367,6 +1372,7 @@ class FluxMonitorClient {
   }
 
   stopCamera(logEvent = true) {
+    const wasInFlight = this.cameraInFlight || this.cameraExposureWaitingAck;
     this.clearCameraTimers();
     const wasConnected = this.cameraConnected;
     this.cameraConnected = false;
@@ -1378,15 +1384,18 @@ class FluxMonitorClient {
     this.cameraWs = null;
     if (ws) {
       try {
-        // Restore auto-exposure before closing so Beam Studio previews stay properly exposed
-        if (wasConnected && state.camera.exposure !== "auto") {
-          try { ws.send("send_text set_exposure_auto:3"); } catch {}
-        }
         ws.onopen = null;
         ws.onmessage = null;
         ws.onclose = null;
         ws.onerror = null;
-        ws.close();
+        // Only restore auto-exposure when socket is idle (never while a frame is mid-transfer,
+        // which can wedge flux_api's synchronous camera handler into CLOSE_WAIT).
+        if (wasConnected && !wasInFlight && state.camera.exposure !== "auto") {
+          try { ws.send("send_text set_exposure_auto:3"); } catch {}
+          setTimeout(() => { try { ws.close(); } catch {} }, 150);
+        } else {
+          ws.close();
+        }
       } catch {}
     }
 
@@ -1433,6 +1442,15 @@ class FluxMonitorClient {
     ws.binaryType = "arraybuffer";
     this.cameraWs = ws;
 
+    this.cameraConnectTimeout = setTimeout(() => {
+      if (this.cameraWs !== ws || this.cameraConnected) return;
+      console.warn("[camera] Connect timeout (10s)");
+      this.stopCamera(false);
+      state.camera.status = "error";
+      state.camera.error = "鏡頭連線逾時 (10s)，請重新開啟";
+      broadcastState();
+    }, 10000);
+
     ws.onopen = () => {
       if (this.cameraWs !== ws) return;
       try {
@@ -1466,6 +1484,10 @@ class FluxMonitorClient {
           return;
         }
         if (msg.status === "connected") {
+          if (this.cameraConnectTimeout) {
+            clearTimeout(this.cameraConnectTimeout);
+            this.cameraConnectTimeout = null;
+          }
           this.cameraConnected = true;
           this.cameraTimeoutCount = 0;
           state.camera.status = "connected";
@@ -1709,7 +1731,26 @@ class FluxMonitorClient {
       }
 
       if (mode === "interval" && prevMode === "stream") {
-        // flux_api has no disable_streaming command; reconnect cleanly in interval mode
+        // If we were using pull-based streaming (fbm2), switch directly on the existing socket
+        // without closing/reopening /ws/camera (avoids flux_api CLOSE_WAIT stalls).
+        if (this.cameraStreamFallback && this.cameraConnected && this.cameraWs) {
+          if (this.cameraTimer) {
+            clearTimeout(this.cameraTimer);
+            this.cameraTimer = null;
+          }
+          this.cameraFrameTimes = [];
+          state.camera.fps = null;
+          if (typeof intervalMs === "number" && intervalMs >= 1000 && intervalMs <= 60000) {
+            state.camera.intervalMs = intervalMs;
+          }
+          if (!this.cameraInFlight && !this.cameraExposureWaitingAck) {
+            this.cameraTimer = setTimeout(() => this.requestCameraFrame(), state.camera.intervalMs);
+          }
+          addEvent("info", `機內鏡頭切回定時抓圖 (${(state.camera.intervalMs / 1000).toFixed(0)} 秒)`);
+          broadcastState();
+          return "已切回定時抓圖模式";
+        }
+        // Native enable_streaming has no disable command; reconnect cleanly in interval mode
         this.startCamera({ mode: "interval", intervalMs, lowRes, singleShot: false });
         return "已切回定時抓圖模式";
       }
